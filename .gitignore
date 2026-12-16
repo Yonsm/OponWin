@@ -1,0 +1,6 @@
+config.env
+authorized_keys
+vmware-tools/
+*.iso
+out/
+.DS_Store

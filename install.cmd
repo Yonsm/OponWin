@@ -89,7 +89,51 @@ set "CONFIRM="
 set /p CONFIRM=请手动输入 WIPE 确认清空磁盘 %TARGET%，其他任意输入取消: 
 if /i not "%CONFIRM%"=="WIPE" ( echo 已取消，未修改任何磁盘 & pause & exit /b 1 )
 
-"%SRC%\setup.exe"
+set "WIN_USER=__USER__"
+set "WIN_FULLNAME=__FULLNAME__"
+set "WIN_ORG=__ORG__"
+set "WIN_PASS=__PASS__"
+set "WIN_KEY=__KEY__"
+if "%WIN_USER%"=="__USER__" set "WIN_USER=admin"
+if "%WIN_FULLNAME%"=="__FULLNAME__" set "WIN_FULLNAME=Yonsm"
+if "%WIN_ORG%"=="__ORG__" set "WIN_ORG=Yonsm.NET"
+if "%WIN_PASS%"=="__PASS__" set "WIN_PASS=12345678"
+if "%WIN_KEY%"=="__KEY__" set "WIN_KEY="
+if exist "%SD%\config.env" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%SD%\config.env") do (
+    set "k=%%a" & set "v=%%~b"
+    if /i "!k!"=="WIN_USER" if defined v set "WIN_USER=!v!"
+    if /i "!k!"=="WIN_FULLNAME" if defined v set "WIN_FULLNAME=!v!"
+    if /i "!k!"=="WIN_ORG" if defined v set "WIN_ORG=!v!"
+    if /i "!k!"=="WIN_PASS" if defined v set "WIN_PASS=!v!"
+    if /i "!k!"=="WIN_KEY" if defined v set "WIN_KEY=!v!"
+  )
+)
+
+if not defined UNATTEND (
+  "%SRC%\setup.exe"
+  exit /b !ERRORLEVEL!
+)
+for %%v in (WIN_USER WIN_FULLNAME WIN_ORG WIN_PASS WIN_KEY HOST) do call :xml_esc %%v
+set "PK_XML="
+if defined WIN_KEY set "PK_XML=<ProductKey><Key>%WIN_KEY%</Key><WillShowUI>OnError</WillShowUI></ProductKey>"
+set "RUN_XML=%TEMP%\unattend.xml"
+>"%RUN_XML%" (
+  for /f "usebackq delims=" %%L in ("%UNATTEND%") do (
+    set "line=%%L"
+    set "line=!line:__DISK__=%TARGET%!"
+    set "line=!line:__ARCH__=%ARCH%!"
+    set "line=!line:__HOST__=%HOST%!"
+    set "line=!line:__USER__=%WIN_USER%!"
+    set "line=!line:__FULLNAME__=%WIN_FULLNAME%!"
+    set "line=!line:__ORG__=%WIN_ORG%!"
+    set "line=!line:__PASS__=%WIN_PASS%!"
+    set "line=!line:__PRODUCT_KEY__=%PK_XML%!"
+    set "line=!line:__INSTALL_FROM__=!"
+    echo(!line!
+  )
+)
+"%SRC%\setup.exe" /unattend:"%RUN_XML%"
 exit /b %ERRORLEVEL%
 
 :scan_disk
@@ -108,3 +152,11 @@ findstr /i /c:"Volume" /c:"卷" "%~2" | findstr /i /c:" %SRC_DRV:~0,1% " >nul &&
 findstr /i /c:"Unknown" /c:"未知" "%~2" >nul && set "DISK_RISK=!DISK_RISK![含Linux/EXT/未知分区] "
 exit /b 0
 
+:xml_esc
+set "s=!%~1!"
+if not defined s exit /b 0
+set "s=!s:&=&amp;!"
+set "s=!s:<=&lt;!"
+set "s=!s:>=&gt;!"
+set "%~1=!s!"
+exit /b 0

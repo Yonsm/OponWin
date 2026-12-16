@@ -114,3 +114,96 @@ mkdir -p "$(dirname "$ISO_OUT")"
 cp /tmp/oponwin_winw.iso "$ISO_OUT"
 ls -lh "$ISO_OUT"
 
+# 5. 若指定了 WINW_VM_DIR 且尚不存在，自动创建 WinW.vmwarevm（已存在则跳过，保护已有系统）
+VDISK_MGR="/Volumes/USR/Applications/VMWare.app/Contents/Library/vmware-vdiskmanager"
+if [[ -n "${WINW_VM_DIR:-}" && ! -d "$WINW_VM_DIR" && -x "$VDISK_MGR" ]]; then
+  # 按宿主机硬件自适应 CPU（逻辑核 1/2 向上取偶，[2..8]）与内存（总内存 1/3 对齐 2GB，[4096..16384]），config.env 可覆盖
+  HOST_CPUS=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
+  HOST_MEM_MB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 17179869184) / 1048576 ))
+  VM_CPUS="${WINW_CPUS:-$(( ((HOST_CPUS / 2 + 1) / 2) * 2 ))}"
+  (( VM_CPUS < 2 )) && VM_CPUS=2
+  (( VM_CPUS > 8 )) && VM_CPUS=8
+  VM_MEM_MB="${WINW_MEM_MB:-$(( ((HOST_MEM_MB / 3 + 1024) / 2048) * 2048 ))}"
+  (( VM_MEM_MB < 4096 )) && VM_MEM_MB=4096
+  (( VM_MEM_MB > 16384 )) && VM_MEM_MB=16384
+  VM_VRAM_KB=4194304
+  (( VM_MEM_MB >= 12288 )) && VM_VRAM_KB=8388608
+  VM_UUID=$(python3 -c 'import uuid; b=uuid.uuid4().bytes; print("52 "+" ".join(f"{x:02x}" for x in b[1:8])+"-"+" ".join(f"{x:02x}" for x in b[8:16]))')
+
+  mkdir -p "$WINW_VM_DIR"
+  "$VDISK_MGR" -c -s 100GB -a lsilogic -t 0 "$WINW_VM_DIR/WinW.vmdk" >/dev/null
+  cat << VMXEOF > "$WINW_VM_DIR/WinW.vmx"
+.encoding = "UTF-8"
+config.version = "8"
+virtualHW.version = "22"
+mks.enable3d = "TRUE"
+svga.graphicsMemoryKB = "$VM_VRAM_KB"
+gui.fitGuestUsingNativeDisplayResolution = "TRUE"
+mainMem.useNamedFile = "FALSE"
+pciBridge4.present = "TRUE"
+pciBridge4.virtualDev = "pcieRootPort"
+pciBridge4.functions = "8"
+pciBridge5.present = "TRUE"
+pciBridge5.virtualDev = "pcieRootPort"
+pciBridge5.functions = "8"
+pciBridge6.present = "TRUE"
+pciBridge6.virtualDev = "pcieRootPort"
+pciBridge6.functions = "8"
+pciBridge7.present = "TRUE"
+pciBridge7.virtualDev = "pcieRootPort"
+pciBridge7.functions = "8"
+vmci0.present = "TRUE"
+hpet0.present = "TRUE"
+nvram = "WinW.nvram"
+virtualHW.productCompatibility = "hosted"
+powerType.powerOff = "soft"
+powerType.powerOn = "soft"
+powerType.suspend = "soft"
+powerType.reset = "soft"
+displayName = "WinW"
+firmware = "efi"
+guestOS = "arm-windows11-64"
+tools.syncTime = "TRUE"
+tools.remindInstall = "FALSE"
+tools.upgrade.policy = "upgradeAtPowerCycle"
+sound.autoDetect = "TRUE"
+sound.virtualDev = "hdaudio"
+sound.fileName = "-1"
+sound.present = "TRUE"
+numvcpus = "$VM_CPUS"
+cpuid.coresPerSocket = "$VM_CPUS"
+memsize = "$VM_MEM_MB"
+sata0.present = "TRUE"
+nvme0.present = "TRUE"
+nvme0:0.fileName = "WinW.vmdk"
+nvme0:0.present = "TRUE"
+sata0:1.deviceType = "cdrom-image"
+sata0:1.fileName = "${WINW_SRC_ISO:-}"
+sata0:1.present = "TRUE"
+sata0:2.deviceType = "cdrom-image"
+sata0:2.fileName = "$ISO_OUT"
+sata0:2.present = "TRUE"
+usb.present = "TRUE"
+usb_xhci.present = "TRUE"
+ethernet0.connectionType = "nat"
+ethernet0.addressType = "generated"
+ethernet0.linkStatePropagation.enable = "TRUE"
+ethernet0.virtualDev = "vmxnet3"
+ethernet0.present = "TRUE"
+floppy0.present = "FALSE"
+extendedConfigFile = "WinW.vmxf"
+cleanShutdown = "TRUE"
+uuid.action = "keep"
+VMXEOF
+  cat << VMXFEOF > "$WINW_VM_DIR/WinW.vmxf"
+<?xml version="1.0"?>
+<Foundry>
+<VM>
+<VMId type="string">$VM_UUID</VMId>
+<ClientMetaData>
+<clientMetaDataAttributes/>
+<HistoryEventList/></ClientMetaData>
+<vmxPathName type="string">WinW.vmx</vmxPathName></VM></Foundry>
+VMXFEOF
+  echo "Created VM: $WINW_VM_DIR (${VM_CPUS} vCPU, ${VM_MEM_MB} MB RAM, $((VM_VRAM_KB/1024)) MB VRAM)"
+fi

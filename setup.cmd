@@ -126,13 +126,54 @@ powercfg /x -monitor-timeout-dc 10 >nul 2>&1
 powercfg /x -standby-timeout-ac 0 >nul 2>&1
 powercfg /x -standby-timeout-dc 0 >nul 2>&1
 :step3_page
-if /i not "%OPT_NOPAGE%"=="Y" goto done_m1
+if /i not "%OPT_NOPAGE%"=="Y" goto step4
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v PagingFiles /t REG_MULTI_SZ /d "" /f >nul
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v ExistingPageFiles /t REG_MULTI_SZ /d "" /f >nul
 del /f /q C:\pagefile.sys D:\pagefile.sys >nul 2>&1
 
+:step4
+echo [4/12] Solid blue desktop (%OPT_UI%)
+if /i not "%OPT_UI%"=="Y" goto step6_sp
+reg add "HKCU\Control Panel\Desktop" /v WallPaper /t REG_SZ /d "" /f >nul
+reg add "HKCU\Control Panel\Desktop" /v WallpaperStyle /t REG_SZ /d "10" /f >nul
+reg add "HKCU\Control Panel\Desktop" /v TileWallpaper /t REG_SZ /d "0" /f >nul
+reg add "HKCU\Control Panel\Colors" /v Background /t REG_SZ /d "0 99 177" /f >nul
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers" /v BackgroundType /t REG_DWORD /d 1 /f >nul
+del /f /q "%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper" >nul 2>&1
+powershell -NoProfile -Command "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class W{[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern bool SystemParametersInfo(int a,int b,string c,int d);[DllImport(\"user32.dll\")]public static extern bool SetSysColors(int a,int[] b,int[] c);}'; [W]::SystemParametersInfo(20,0,'',3)|Out-Null; [W]::SetSysColors(1,@(1),@(0x00B16300))|Out-Null" >nul 2>&1
 
-:done_m1
+echo [5/12] Desktop icons (%OPT_UI%)
+for %%g in (
+  "{645FF040-5081-101B-9F08-00AA002F954E}"
+  "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"
+  "{59031a47-3f72-44a7-89c5-5595fe6b30ee}"
+  "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
+  "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+) do reg add "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel" /v %%g /t REG_DWORD /d 0 /f >nul
+del /f /q "%PUBLIC%\Desktop\Microsoft Edge.lnk" "%USERPROFILE%\Desktop\Microsoft Edge.lnk" >nul 2>&1
+
+echo [6/12] Registry tweaks + taskbar pins + visual tweaks (%OPT_UI%)
+if exist "%SD%\setup.reg" reg import "%SD%\setup.reg" >nul 2>&1
+powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $d=Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'; New-Item -ItemType Directory -Path $d -Force|Out-Null; Remove-Item (Join-Path $d 'Run.lnk') -Force -EA SilentlyContinue; $items=@(@('Command Prompt.lnk','$env:SystemRoot\System32\cmd.exe','',''),@('File Explorer.lnk','$env:SystemRoot\explorer.exe','',''),@('Notepad.lnk','$env:SystemRoot\System32\notepad.exe','','')); foreach($i in $items){$s=$ws.CreateShortcut((Join-Path $d $i[0])); $s.TargetPath=$ExecutionContext.InvokeCommand.ExpandString($i[1]); if($i[2]){$s.Arguments=$i[2]}; if($i[3]){$s.IconLocation=$ExecutionContext.InvokeCommand.ExpandString($i[3])}; if($i[0] -eq 'File Explorer.lnk'){$s.WindowStyle=3}; $s.Save()}; $edge=@(\"${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe\",\"$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe\")|Where-Object{Test-Path $_}|Select-Object -First 1; if($edge){$s=$ws.CreateShortcut((Join-Path $d 'Microsoft Edge.lnk')); $s.TargetPath=$edge; $s.Save()}; $wl='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Set-ItemProperty -Path $wl -Name AutoRestartShell -Value 0 -EA SilentlyContinue; Stop-Process -Name explorer -Force -EA SilentlyContinue; Start-Sleep -Milliseconds 600; $k='HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'; if(-not(Test-Path $k)){New-Item -Path $k -Force|Out-Null}; $c=(Get-ItemProperty -Path $k -Name FFlags -EA SilentlyContinue).FFlags; if($null -eq $c){$c=0x40200224}; New-ItemProperty -Path $k -Name FFlags -PropertyType DWord -Value ($c -bor 1) -Force|Out-Null; Set-ItemProperty -Path $wl -Name AutoRestartShell -Value 1 -EA SilentlyContinue; Start-Process explorer.exe" >nul 2>&1
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Search" /v SearchboxTaskbarMode /t REG_DWORD /d 1 /f >nul
+reg add "HKCU\Software\Policies\Microsoft\Windows\Explorer" /v DisableSearchBoxSuggestions /t REG_DWORD /d 1 /f >nul
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer" /v EnableAutoTray /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer" /v NoAutoTrayNotify /t REG_DWORD /d 1 /f >nul
+powershell -NoProfile -Command "$ni='HKCU:\Control Panel\NotifyIconSettings'; if(Test-Path $ni){Get-ChildItem $ni|ForEach-Object{New-ItemProperty -Path $_.PSPath -Name IsPromoted -PropertyType DWord -Value 1 -Force|Out-Null}}" >nul 2>&1
+for %%v in (TaskbarAnimations ListviewAlphaSelect ListviewShadow) do reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v %%v /t REG_DWORD /d 0 /f >nul
+if "%IS_WIN11%"=="1" (
+  for %%v in (TaskbarAl TaskbarDa) do reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v %%v /t REG_DWORD /d 0 /f >nul
+  reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot" /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f >nul
+)
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" /v EnableTransparency /t REG_DWORD /d 0 /f >nul
+reg add "HKCU\Control Panel\Desktop\WindowMetrics" /v MinAnimate /t REG_SZ /d "0" /f >nul
+reg add "HKCU\Control Panel\Desktop" /v UserPreferencesMask /t REG_BINARY /d 9012038010000000 /f >nul
+reg add "HKCU\Software\Microsoft\Windows\DWM" /v EnableAeroPeek /t REG_DWORD /d 0 /f >nul
+for %%v in (ContentDeliveryAllowed FeatureManagementEnabled) do reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" /v %%v /t REG_DWORD /d 0 /f >nul
+
+:step6_sp
+if /i "%OPT_SHUANGPIN%"=="Y" reg add "HKCU\Software\Microsoft\InputMethod\Settings\CHS" /v "Enable Double Pinyin" /t REG_DWORD /d 1 /f >nul
+
 echo.
 echo Done. Reboot now.
 if /i not "%AUTO%"=="/y" pause

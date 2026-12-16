@@ -174,6 +174,67 @@ for %%v in (ContentDeliveryAllowed FeatureManagementEnabled) do reg add "HKCU\So
 :step6_sp
 if /i "%OPT_SHUANGPIN%"=="Y" reg add "HKCU\Software\Microsoft\InputMethod\Settings\CHS" /v "Enable Double Pinyin" /t REG_DWORD /d 1 /f >nul
 
+echo [7/12] VMware Tools + RDP (%OPT_RDP%) + Firewall off (%OPT_NOFW%)
+set "VMT="
+for %%e in (setup64.exe setup.exe) do if not defined VMT if exist "%SD%\vmware-tools\%%e" set "VMT=%SD%\vmware-tools\%%e"
+if not defined VMT goto net_ok
+sc query VMTools >nul 2>&1 && goto net_ok
+echo   Installing VMware Tools silently...
+start /wait "" "%VMT%" /s /v"/qn REBOOT=ReallySuppress"
+for /l %%i in (1,1,30) do (
+  sc query VMTools >nul 2>&1 && (ipconfig 2>nul | findstr /i "IPv4" | findstr /v "169.254." >nul) && goto net_ok
+  timeout /t 2 /nobreak >nul
+)
+:net_ok
+if /i "%OPT_RDP%"=="Y" (
+  reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f >nul
+  netsh advfirewall firewall set rule group="@FirewallAPI.dll,-28752" new enable=Yes >nul 2>&1
+)
+if /i "%OPT_NOFW%"=="Y" netsh advfirewall set allprofiles state off >nul 2>&1
+
+echo [8/12] OpenSSH (%OPT_SSH%) + Telnet (%OPT_TELNET%)
+if /i not "%OPT_SSH%"=="Y" goto step8_telnet
+sc query sshd >nul 2>&1 && goto ssh_cfg
+sc config wuauserv start= demand >nul 2>&1
+powershell -NoProfile -Command "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0" >nul
+:ssh_cfg
+for %%s in (sshd ssh-agent) do (
+  sc config %%s start= auto >nul 2>&1
+  net start %%s >nul 2>&1
+)
+netsh advfirewall firewall show rule name="OpenSSH-Server-In-TCP" >nul 2>&1 || netsh advfirewall firewall add rule name="OpenSSH-Server-In-TCP" dir=in action=allow protocol=TCP localport=22 >nul 2>&1
+if exist "%SD%\authorized_keys" (
+  if not exist "%ProgramData%\ssh" mkdir "%ProgramData%\ssh"
+  copy /y "%SD%\authorized_keys" "%ProgramData%\ssh\administrators_authorized_keys" >nul
+  icacls "%ProgramData%\ssh\administrators_authorized_keys" /inheritance:r /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" >nul 2>&1
+)
+:step8_telnet
+if /i "%OPT_TELNET%"=="Y" (
+  dism /english /online /get-featureinfo /featurename:TelnetClient 2>nul | findstr /C:"Enabled" >nul || dism /online /enable-feature /featurename:TelnetClient /norestart >nul
+)
+
+echo [9/12] Language (%OPT_ZH%) + Activation
+if /i not "%OPT_ZH%"=="Y" goto step9_key
+:zh_try
+powershell -NoProfile -Command "if(-not(Get-InstalledLanguage -Language zh-CN -ErrorAction SilentlyContinue)){sc.exe config wuauserv start= demand | Out-Null; if($env:OPT_ZH_FEAT -eq 'Y'){Write-Host '  Installing zh-CN language pack + full features...'; Install-Language zh-CN}else{Write-Host '  Installing zh-CN language pack (UI + BasicTyping)...'; Install-Language zh-CN -ExcludeFeatures; Add-WindowsCapability -Online -Name Language.Basic~~~zh-CN~0.0.1.0 -ErrorAction SilentlyContinue | Out-Null}}; if(Get-InstalledLanguage -Language zh-CN -ErrorAction SilentlyContinue){Set-WinUserLanguageList -LanguageList zh-CN,en-US -Force; Set-WinUILanguageOverride -Language zh-CN; Set-Culture zh-CN; Set-WinHomeLocation -GeoId 45; Set-WinSystemLocale zh-CN; Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true; exit 0}; exit 1"
+if not errorlevel 1 goto step9_key
+echo   [WARN] zh-CN language pack install failed (network issue or pending CBS reboot).
+if /i "%AUTO%"=="/y" goto zh_fail_note
+set "ZH_RETRY="
+set /p "ZH_RETRY=  Retry zh-CN install now? [Y/n]: "
+if not defined ZH_RETRY goto zh_try
+set "ZH_RETRY=!ZH_RETRY: =!"
+if /i "!ZH_RETRY:~0,1!"=="y" goto zh_try
+:zh_fail_note
+echo   [Recovery] Continuing without zh-CN. To finish later:
+echo     1. Reboot first to clear any pending CBS/WU lock.
+echo     2. Re-run setup.cmd as Administrator (idempotent; auto re-enables WU for zh-CN).
+:step9_key
+if defined WIN_KEY cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ipk %WIN_KEY% >nul 2>&1
+if defined WIN_KMS_HOST cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /skms %WIN_KMS_HOST% >nul 2>&1
+if defined WIN_KEY cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato >nul 2>&1
+if not defined WIN_KEY if defined WIN_KMS_HOST cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato >nul 2>&1
+
 echo.
 echo Done. Reboot now.
 if /i not "%AUTO%"=="/y" pause

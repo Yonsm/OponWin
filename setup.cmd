@@ -235,6 +235,125 @@ if defined WIN_KMS_HOST cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /skms
 if defined WIN_KEY cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato >nul 2>&1
 if not defined WIN_KEY if defined WIN_KMS_HOST cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato >nul 2>&1
 
+echo [10/12] Defender off (%OPT_NODEF%)
+if /i not "%OPT_NODEF%"=="Y" goto step11
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender" /v DisableAntiSpyware /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection" /v DisableRealtimeMonitoring /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Microsoft\Windows Defender\Features" /v TamperProtection /t REG_DWORD /d 4 /f >nul 2>&1
+powershell -NoProfile -Command "Set-MpPreference -DisableRealtimeMonitoring $true -DisableBehaviorMonitoring $true -DisableIOAVProtection $true -DisableScriptScanning $true -MAPSReporting Disabled -SubmitSamplesConsent NeverSend" >nul 2>&1
+sc config WinDefend start= disabled >nul 2>&1
+net stop WinDefend >nul 2>&1
+net stop Sense >nul 2>&1
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Systray" /v HideSystray /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableNotifications /t REG_DWORD /d 1 /f >nul
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v SecurityHealth /f >nul 2>&1
+taskkill /f /im SecurityHealthSystray.exe >nul 2>&1
+
+:step11
+echo [11/12] Space (%OPT_SPACE%) + Telemetry/FOD (%OPT_TELEMETRY%) + OneDrive (%OPT_ONEDRIVE%) + AppX (%OPT_APPX%) + Mode (%MODE%)
+if /i not "%OPT_SPACE%"=="Y" goto step11_tel
+dism /online /set-reservedstoragestate /state:disabled >nul 2>&1
+powershell -NoProfile -Command "Disable-ComputerRestore -Drive 'C:\'" >nul 2>&1
+vssadmin delete shadows /all /quiet >nul 2>&1
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\CrashControl" /v CrashDumpEnabled /t REG_DWORD /d 0 /f >nul
+reagentc /disable >nul 2>&1
+if exist "C:\Windows\System32\Recovery\Winre.wim" (
+  attrib -h -s -r "C:\Windows\System32\Recovery\Winre.wim" >nul 2>&1
+  del /f /q "C:\Windows\System32\Recovery\Winre.wim" >nul 2>&1
+)
+fsutil behavior set disablelastaccess 1 >nul
+
+:step11_tel
+if /i not "%OPT_TELEMETRY%"=="Y" goto step11_od
+reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v Disabled /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\StorageSense" /v AllowStorageSenseGlobal /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v StartupBoostEnabled /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v BackgroundModeEnabled /t REG_DWORD /d 0 /f >nul
+for %%v in (HideFirstRunExperience NewTabPageQuickLinksEnabled SyncDisabled) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 1 /f >nul
+for %%v in (NewTabPageContentEnabled NewTabPageHideDefaultTopSites ShowRecommendationsEnabled EdgeShoppingAssistantEnabled HubsSidebarEnabled SpotlightExperiencesAndRecommendationsEnabled DefaultBrowserSettingEnabled DiagnosticData PersonalizationReportingEnabled BrowserSignin UserFeedbackAllowed AutofillCreditCardEnabled PromotionalTabsEnabled) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization" /v DODownloadMode /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR" /v AllowAutoGameMode /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v DisableWindowsConsumerFeatures /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v DisableSoftLanding /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy" /v LetAppsRunInBackground /t REG_DWORD /d 2 /f >nul
+for %%s in (SysMain DiagTrack WerSvc Spooler edgeupdate edgeupdatem MapsBroker RemoteRegistry RetailDemo XblAuthManager XblGameSave XboxGipSvc XboxNetApiSvc) do (
+  sc stop %%s >nul 2>&1
+  sc config %%s start= disabled >nul 2>&1
+)
+for /f "tokens=1 delims=," %%t in ('schtasks /query /fo csv /nh 2^>nul ^| findstr /i "MicrosoftEdgeUpdate"') do (
+  schtasks /change /tn %%t /disable >nul 2>&1
+)
+for %%t in ("\Microsoft\Windows\Customer Experience Improvement Program\Consolidator" "\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip" "\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser") do (
+  schtasks /change /tn %%t /disable >nul 2>&1
+)
+for %%v in (EnablePrefetcher EnableSuperfetch) do reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters" /v %%v /t REG_DWORD /d 0 /f >nul
+powershell -NoProfile -Command "Get-WindowsCapability -Online | Where-Object {$_.State -eq 'Installed' -and $_.Name -match '^(App\.Support\.QuickAssist|MathRecognizer|App\.StepsRecorder|Hello\.Face)'} | Remove-WindowsCapability -Online -ErrorAction SilentlyContinue | Out-Null" >nul 2>&1
+
+if /i "%OPT_SEARCH%"=="Y" (
+  sc config WSearch start= delayed-auto >nul 2>&1
+  net start WSearch >nul 2>&1
+) else (
+  sc stop WSearch >nul 2>&1
+  sc config WSearch start= disabled >nul 2>&1
+)
+
+:step11_od
+if /i not "%OPT_ONEDRIVE%"=="Y" goto step11_appx
+taskkill /f /im OneDrive.exe >nul 2>&1
+if exist "%SystemRoot%\SysWOW64\OneDriveSetup.exe" "%SystemRoot%\SysWOW64\OneDriveSetup.exe" /uninstall >nul 2>&1
+if exist "%SystemRoot%\System32\OneDriveSetup.exe" "%SystemRoot%\System32\OneDriveSetup.exe" /uninstall >nul 2>&1
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\OneDrive" /v DisableFileSyncNGSC /t REG_DWORD /d 1 /f >nul
+
+:step11_appx
+if /i not "%OPT_APPX%"=="Y" goto step11_mode
+powershell -NoProfile -Command "$re='^(Microsoft\.(BingNews|BingWeather|BingSearch|GetHelp|Getstarted|MicrosoftOfficeHub|MicrosoftSolitaireCollection|People|Todos|WindowsFeedbackHub|XboxApp|XboxGamingOverlay|XboxIdentityProvider|XboxSpeechToTextOverlay|Xbox\.TCUI|YourPhone|ZuneMusic|ZuneVideo|549981C3F5F10|OutlookForWindows)|Clipchamp\.Clipchamp|MicrosoftCorporationII\.QuickAssist|MicrosoftTeams|MSTeams)$'; Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -match $re} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null; Get-AppxPackage -AllUsers | Where-Object {$_.Name -match $re} | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Out-Null" >nul 2>&1
+
+:step11_mode
+if /i "%MODE%"=="WinO" (
+  dism /english /online /get-featureinfo /featurename:Client-UnifiedWriteFilter 2>nul | findstr /C:"Enabled" >nul
+  if errorlevel 1 (
+    echo   WinO Phase 1: cleanup + installing UWF, reboot and run again
+    dism /online /cleanup-image /startcomponentcleanup /resetbase
+    if /i "%OPT_COMPACT%"=="Y" compact /compactos:always
+    dism /online /enable-feature /featurename:Client-UnifiedWriteFilter /norestart >nul
+    goto wu_off
+  )
+  uwfmgr overlay set-size 4096
+  uwfmgr overlay set-warningthreshold 3276
+  uwfmgr overlay set-criticalthreshold 3686
+  uwfmgr volume protect C:
+  uwfmgr filter enable
+  echo   WinO Phase 2 ready. Reboot to activate UWF.
+) else (
+  if /i "%OPT_SPACE%"=="Y" (
+    echo   Cleaning up WinSxS component store...
+    dism /online /cleanup-image /startcomponentcleanup /resetbase
+  )
+  if /i "%OPT_COMPACT%"=="Y" compact /compactos:always
+)
+
+:wu_off
+echo [12/12] Windows Update off (%OPT_NOWU%) + clean temp
+if /i not "%OPT_NOWU%"=="Y" goto step12_temp
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v NoAutoUpdate /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v AUOptions /t REG_DWORD /d 2 /f >nul
+for %%s in (wuauserv UsoSvc WaaSMedicSvc) do net stop %%s >nul 2>&1
+for %%s in (wuauserv UsoSvc) do sc config %%s start= disabled >nul 2>&1
+reg add "HKLM\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc" /v Start /t REG_DWORD /d 4 /f >nul 2>&1
+rd /s /q "%SystemRoot%\SoftwareDistribution\Download" >nul 2>&1
+mkdir "%SystemRoot%\SoftwareDistribution\Download" >nul 2>&1
+:step12_temp
+rd /s /q "%SystemRoot%\Temp" >nul 2>&1
+mkdir "%SystemRoot%\Temp" >nul 2>&1
+rd /s /q C:\PerfLogs C:\PerfLog >nul 2>&1
+if exist C:\Windows.old (
+  takeown /F C:\Windows.old /A /R /D Y >nul 2>&1
+  icacls C:\Windows.old /grant *S-1-5-32-544:F /T /C /Q >nul 2>&1
+  rd /s /q C:\Windows.old >nul 2>&1
+)
+powershell -NoProfile -Command "$svc=Get-CimInstance Win32_Service | Where-Object Name -like WpnUserService*; if($svc -and $svc.ProcessId -gt 0){Stop-Process -Id $svc.ProcessId -Force -EA SilentlyContinue}; Start-Sleep -Milliseconds 500; Remove-Item \"$env:LOCALAPPDATA\Microsoft\Windows\Notifications\wpndatabase.db*\" -Force -EA SilentlyContinue; if($svc){Start-Service $svc.Name -EA SilentlyContinue}" >nul 2>&1
+
 echo.
 echo Done. Reboot now.
 if /i not "%AUTO%"=="/y" pause

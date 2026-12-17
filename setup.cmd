@@ -346,8 +346,14 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc" /v Start /t REG_DW
 rd /s /q "%SystemRoot%\SoftwareDistribution\Download" >nul 2>&1
 mkdir "%SystemRoot%\SoftwareDistribution\Download" >nul 2>&1
 :step12_temp
-rd /s /q "%SystemRoot%\Temp" >nul 2>&1
-mkdir "%SystemRoot%\Temp" >nul 2>&1
+for %%d in ("%SystemRoot%\Temp" "%LOCALAPPDATA%\Temp" "C:\TEMP") do (
+  if exist "%%~d" (
+    del /f /s /q "%%~d\*" >nul 2>&1
+    for /d %%s in ("%%~d\*") do rd /s /q "%%~s" >nul 2>&1
+  )
+)
+if not exist "%SystemRoot%\Temp" mkdir "%SystemRoot%\Temp" >nul 2>&1
+if not exist "C:\TEMP" mkdir "C:\TEMP" >nul 2>&1
 rd /s /q C:\PerfLogs C:\PerfLog >nul 2>&1
 if exist C:\Windows.old (
   takeown /F C:\Windows.old /A /R /D Y >nul 2>&1

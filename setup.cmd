@@ -65,7 +65,9 @@ call :ask OPT_PWR "2) High Performance Power + Disable Hibernate" "Saves RAM-siz
 call :ask OPT_NOPAGE "3) Disable Pagefile (pagefile.sys)" "Saves disk space and SSD writes" "Low-RAM (under 8GB) systems may OOM under heavy load" Y
 call :ask OPT_UI "4) Desktop + Shell UI (blue desktop, icons, setup.reg views, taskbar pins, no animations/Copilot)" "Snappy classic layout with ready-to-use taskbar" "Overwrites personal wallpaper, Explorer views and visual effects" Y
 call :ask OPT_SHUANGPIN "5) Microsoft Pinyin Double Pinyin (Shuangpin)" "Faster Chinese typing if you use Shuangpin layout" "Breaks normal Full Pinyin (Quanpin) input until disabled" N
-call :ask OPT_RDP "6) Enable Remote Desktop (RDP)" "Direct GUI remote control over LAN/VM" "Opens TCP 3389 listener" Y
+set "DEF_RDP=Y"
+if /i "%MODE%"=="WinW" set "DEF_RDP=N"
+call :ask OPT_RDP "6) Enable Remote Desktop (RDP)" "Direct GUI remote control over LAN/VM" "Opens TCP 3389 listener" %DEF_RDP%
 call :ask OPT_SSH "7) Enable OpenSSH Server (+ authorized_keys)" "Passwordless terminal and SCP access" "Opens TCP 22 listener" Y
 call :ask OPT_TELNET "8) Enable Telnet Client" "Handy for quick port and legacy device debugging" "Installs legacy unencrypted client feature" Y
 call :ask OPT_NOFW "9) Disable Windows Firewall (All Profiles)" "Zero inbound blocking for LAN/VM dev and testing" "No host firewall if directly exposed to untrusted/public networks" Y
@@ -74,7 +76,9 @@ call :ask OPT_NOWU "11) Disable Windows Update" "No background downloads or unex
 call :ask OPT_SPACE "12) Reclaim Disk Space (disable ReservedStorage/Restore/WinRE + clean WinSxS)" "Saves ~8-10GB disk space" "No System Restore points or WinRE recovery environment" Y
 call :ask OPT_COMPACT "12b) Enable CompactOS System Compression" "Saves ~1.5-2GB extra disk space (useful on 16GB drives)" "Adds setup time and slight CPU decompression overhead" N
 call :ask OPT_TELEMETRY "13) Disable Telemetry, Cloud/BG Policies, Extra Services and Unused FODs" "Lower RAM usage and fewer background wakeups" "Removes QuickAssist, HelloFace, MathRecognizer, StepsRecorder" Y
-call :ask OPT_SEARCH "13b) Enable Windows Search Index (WSearch, Start Menu search)" "Instant Start Menu search for apps, settings and commands" "Background indexing uses extra RAM and disk writes" N
+set "DEF_SEARCH=Y"
+if /i "%MODE%"=="WinO" set "DEF_SEARCH=N"
+call :ask OPT_SEARCH "13b) Enable Windows Search Index (WSearch, Start Menu + Users)" "Instant Start Menu search without full-drive indexing" "Background indexing uses extra RAM and disk writes" %DEF_SEARCH%
 call :ask OPT_ONEDRIVE "14) Uninstall and Disable OneDrive" "Removes OneDrive sync agent and Explorer clutter" "Built-in OneDrive sync unavailable" Y
 call :ask OPT_APPX "15) Remove Consumer AppX Bloat (main benefit on Home/Pro; minimal on LTSC)" "Cleaner Start menu, saves ~1-2GB on Home/Pro" "Removes preinstalled consumer apps (keeps Terminal/Notepad/Store)" Y
 set "OPT_ZH=N"
@@ -191,6 +195,10 @@ for /l %%i in (1,1,30) do (
 if /i "%OPT_RDP%"=="Y" (
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f >nul
   netsh advfirewall firewall set rule group="@FirewallAPI.dll,-28752" new enable=Yes >nul 2>&1
+) else (
+  reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 1 /f >nul
+  sc stop TermService >nul 2>&1
+  sc config TermService start= demand >nul 2>&1
 )
 if /i "%OPT_NOFW%"=="Y" netsh advfirewall set allprofiles state off >nul 2>&1
 

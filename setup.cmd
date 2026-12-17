@@ -125,8 +125,10 @@ echo [3/12] Power (%OPT_PWR%) + Pagefile off (%OPT_NOPAGE%)
 if /i not "%OPT_PWR%"=="Y" goto step3_page
 powercfg -h off >nul 2>&1
 powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1
-powercfg /x -monitor-timeout-ac 10 >nul 2>&1
-powercfg /x -monitor-timeout-dc 10 >nul 2>&1
+set "MON_TIMEOUT=10"
+if /i "%MODE%"=="WinW" set "MON_TIMEOUT=0"
+powercfg /x -monitor-timeout-ac %MON_TIMEOUT% >nul 2>&1
+powercfg /x -monitor-timeout-dc %MON_TIMEOUT% >nul 2>&1
 powercfg /x -standby-timeout-ac 0 >nul 2>&1
 powercfg /x -standby-timeout-dc 0 >nul 2>&1
 :step3_page

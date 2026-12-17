@@ -134,13 +134,15 @@ del /f /q C:\pagefile.sys D:\pagefile.sys >nul 2>&1
 :step4
 echo [4/12] Solid blue desktop (%OPT_UI%)
 if /i not "%OPT_UI%"=="Y" goto step6_sp
+reg delete "HKCU\Control Panel\Desktop" /v TranscodedImageCache /f >nul 2>&1
+del /f /q "%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper" >nul 2>&1
+del /f /q "%APPDATA%\Microsoft\Windows\Themes\CachedFiles\*" >nul 2>&1
 reg add "HKCU\Control Panel\Desktop" /v WallPaper /t REG_SZ /d "" /f >nul
 reg add "HKCU\Control Panel\Desktop" /v WallpaperStyle /t REG_SZ /d "10" /f >nul
 reg add "HKCU\Control Panel\Desktop" /v TileWallpaper /t REG_SZ /d "0" /f >nul
 reg add "HKCU\Control Panel\Colors" /v Background /t REG_SZ /d "0 99 177" /f >nul
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers" /v BackgroundType /t REG_DWORD /d 1 /f >nul
-del /f /q "%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper" >nul 2>&1
-powershell -NoProfile -Command "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class W{[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern bool SystemParametersInfo(int a,int b,string c,int d);[DllImport(\"user32.dll\")]public static extern bool SetSysColors(int a,int[] b,int[] c);}'; [W]::SystemParametersInfo(20,0,'',3)|Out-Null; [W]::SetSysColors(1,@(1),@(0x00B16300))|Out-Null" >nul 2>&1
+powershell -NoProfile -Command "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; [ComImport,Guid(\"B92B56A9-8B55-4E14-9A89-0199BBB6F93B\"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IDW { void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m,[MarshalAs(UnmanagedType.LPWStr)] string w); [return:MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m); [return:MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint i); uint GetMonitorDevicePathCount(); void GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m, out long r); void SetBackgroundColor(uint c); uint GetBackgroundColor(); } public class DW { public static void SetSolid(uint c){ var d=(IDW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(\"C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD\"))); d.SetWallpaper(null,\"\"); d.SetBackgroundColor(c); } }'; [DW]::SetSolid(0x00B16300)" >nul 2>&1
 
 echo [5/12] Desktop icons (%OPT_UI%)
 for %%g in (

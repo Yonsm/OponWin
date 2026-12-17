@@ -4,3 +4,4 @@ vmware-tools/
 *.iso
 out/
 .DS_Store
+TODO.md

@@ -689,6 +689,205 @@ VMXFEOF
   fi
 }
 
+build_thufur() {
+  local src_iso img_name img_out="$WORK_DIR/thufur-setup.img" win_arch thufur_arch thufur_chipset
+  CUR_HOST="${WIN_HOST:-Win}"; CUR_VM_DIR="$THUFUR_VM_DIR"; CUR_DISK_GB="${VM_DISK_GB:-100}"; CUR_SSH_PORT="${SSH_PORT:-}"
+  pick_src_iso ""
+  src_iso="$CUR_ISO"
+  img_name=$(pick_image_name "${WIN_IMAGE_NAME:-}" "$src_iso")
+  if [[ -z "$src_iso" || ! -f "$src_iso" ]]; then
+    if [[ -n "$CUR_VM_DIR" && ! -f "$CUR_VM_DIR/config.toml" ]]; then
+      if (( ISO_PROMPTED_SKIP == 0 )); then
+        printf '%s %s\n' "$(T "未找到原版 Windows ISO：" "Windows ISO not found:")" "${src_iso:-<none>}" >&2
+      fi
+      printf '%s\n' "$(T "请将原版 Windows ISO 放到当前目录（或通过 SRC_ISO 指定路径），详见 README。" "Place a Windows ISO in the current directory (or set SRC_ISO). See README.")" >&2
+      return 1
+    fi
+    local warn_img="$img_out"
+    [[ -n "$CUR_VM_DIR" ]] && warn_img="$CUR_VM_DIR/Removable/Setup.img"
+    printf '[WARN] %s %s\n' "$(T "未找到原版 ISO，仅刷新引导盘：" "Windows ISO not found; refreshing setup image only:")" "$warn_img" >&2
+  fi
+  win_arch=$(detect_arch "$src_iso" "${VM_ARCH:-auto}" "$CUR_ARCH")
+  if [[ "$win_arch" == "arm64" ]]; then
+    thufur_arch="aarch64"; thufur_chipset="virt"
+  else
+    thufur_arch="x86_64"; thufur_chipset="q35"
+  fi
+  if [[ -n "$CUR_VM_DIR" && ! -f "$CUR_VM_DIR/config.toml" ]]; then
+    calc_vm_resources "${VM_CPUS:-}" "${VM_MEM_MB:-}"
+    confirm_vm_config thufur || return 0
+    THUFUR_VM_DIR="$CUR_VM_DIR"
+  fi
+  if [[ -n "${THUFUR_VM_DIR:-}" ]]; then
+    img_out="$THUFUR_VM_DIR/Removable/Setup.img"
+    if [[ -f "$THUFUR_VM_DIR/config.toml" ]] && thufur_is_running; then
+      printf '[WARN] %s\n' "$(T "Thufur 虚拟机正在运行，建议关机后再刷新引导盘以避免客户机缓存不一致。" "Thufur VM is running; shut down VM before refreshing setup image to avoid stale FAT cache.")" >&2
+    fi
+  fi
+  local host_name="$CUR_HOST"
+  echo "==> Building ${host_name} (Thufur, ${win_arch}/${thufur_chipset})..."
+  render_stage "thufur" "$host_name" "$win_arch" "$img_name" "$src_iso"
+
+  local tools_iso=""
+  tools_iso=$(find_first -f \
+    "${THUFUR_TOOLS_ISO:-}" \
+    "/Applications/Thufur.app/Contents/Resources/Thufur Tools.iso" \
+    "$HOME/Applications/Thufur.app/Contents/Resources/Thufur Tools.iso" || true)
+  if [[ -n "$tools_iso" ]]; then
+    extract_iso "$tools_iso" "$STAGE/thufur-tools"
+  else
+    printf '[WARN] %s\n' "$(T "未找到 Thufur Tools.iso，引导盘将不含驱动/剪贴板。恢复：安装 Thufur 或设置 THUFUR_TOOLS_ISO 后重跑 $0 刷新，或在 Windows 内手动安装。" "Thufur Tools.iso not found; setup image will omit drivers/clipboard. Fix: install Thufur or set THUFUR_TOOLS_ISO and re-run $0 to refresh, or install manually in Windows.")" >&2
+  fi
+
+  local stage_mb img_mb img_dev
+  stage_mb=$(du -sm "$STAGE" | awk '{print $1}')
+  img_mb=$(( stage_mb + 16 ))
+  (( img_mb < 16 )) && img_mb=16
+
+  hdiutil detach -force "$IMG_MNT" >/dev/null 2>&1 || true
+  rm -rf "$IMG_MNT" "$TMP_IMG"
+  mkdir -p "$IMG_MNT"
+  dd if=/dev/zero of="$TMP_IMG" bs=1m count="$img_mb" 2>/dev/null
+  img_dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount "$TMP_IMG" 2>/dev/null | awk 'NR==1{print $1}')
+  [[ -n "$img_dev" ]] || { echo "Failed to attach temp image: $TMP_IMG" >&2; return 1; }
+  diskutil eraseDisk MS-DOS OPONWIN MBRFormat "$img_dev" >/dev/null
+  diskutil unmount "${img_dev}s1" >/dev/null 2>&1 || true
+  diskutil mount -mountPoint "$IMG_MNT" "${img_dev}s1" >/dev/null
+  COPYFILE_DISABLE=1 cp -RX "$STAGE"/* "$IMG_MNT/"
+  find "$IMG_MNT" -name '._*' -delete
+  sync
+  hdiutil detach -force "${img_dev:-$IMG_MNT}" >/dev/null 2>&1 || true
+
+  mkdir -p "$(dirname "$img_out")"
+  mv -f "$TMP_IMG" "$img_out"
+  ls -lh "$img_out"
+
+  if [[ -z "${THUFUR_VM_DIR:-}" ]]; then
+    printf '%s\n' "$(T "下一步：将 $img_out 挂载为虚拟机可移动磁盘，进桌面运行 OPONWIN\\setup.cmd。" "Next: attach $img_out as a removable disk and run OPONWIN\\setup.cmd on desktop.")"
+    return 0
+  fi
+
+  if [[ -f "$THUFUR_VM_DIR/config.toml" ]]; then
+    python3 - "$THUFUR_VM_DIR/config.toml" << 'PY'
+import re, sys
+p = sys.argv[1]
+with open(p, 'r', encoding='utf-8') as f:
+    s = f.read()
+if re.search(r'(?m)^removable\s*=', s):
+    s2 = re.sub(r'(?m)^removable\s*=.*$', 'removable = "Removable/Setup.img"', s, count=1)
+else:
+    s2 = re.sub(r'(?m)^(\[storage\]\s*\n(?:media\s*=.*\n)?)', r'\1removable = "Removable/Setup.img"\n', s, count=1)
+if s2 != s:
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(s2)
+PY
+    echo "Updated removable setup image: $THUFUR_VM_DIR/Removable/Setup.img"
+    printf '%s\n' "$(T "下一步：" "Next steps:")"
+    printf '  1. %s\n' "$(T "启动 $(basename "$THUFUR_VM_DIR")，进桌面运行 OPONWIN\\setup.cmd" "Start $(basename "$THUFUR_VM_DIR") and run OPONWIN\\setup.cmd on desktop")"
+    printf '  2. %s\n' "$(T "完成后回到 macOS 运行 $0 finish 收尾" "Return to macOS and run $0 finish to finalize")"
+    return 0
+  fi
+
+  local thufur_bin qemu_img_bin
+  thufur_bin=$(thufur_cli)
+  qemu_img_bin=$(command -v qemu-img 2>/dev/null || true)
+
+  local vm_uuid media_list='"Disks/Disk.qcow2"' ssh_port_toml=""
+  vm_uuid=$(python3 -c 'import uuid; print(uuid.uuid4())')
+  if [[ -n "${CUR_SSH_PORT:-}" ]]; then
+    ssh_port_toml=$(printf '\n[[network.port_mappings]]\nprotocol = "tcp"\nhost_port = %s\nguest_port = 22' "$CUR_SSH_PORT")
+  fi
+
+  mkdir -p "$THUFUR_VM_DIR/Disks" "$THUFUR_VM_DIR/Images" "$THUFUR_VM_DIR/Removable"
+  if [[ ! -f "$THUFUR_VM_DIR/Disks/Disk.qcow2" ]]; then
+    if [[ -n "$thufur_bin" ]]; then
+      "$thufur_bin" disk create "$THUFUR_VM_DIR/Disks/Disk.qcow2" "${CUR_DISK_GB}G" >/dev/null
+    elif [[ -n "$qemu_img_bin" ]]; then
+      "$qemu_img_bin" create -q -f qcow2 "$THUFUR_VM_DIR/Disks/Disk.qcow2" "${CUR_DISK_GB}G"
+    else
+      python3 - "$THUFUR_VM_DIR/Disks/Disk.qcow2" "$CUR_DISK_GB" << 'PY'
+import struct, sys
+path = sys.argv[1]
+bits, size = 16, int(sys.argv[2]) << 30
+cluster = 1 << bits
+l1_size = (size + cluster * (cluster // 8) - 1) // (cluster * (cluster // 8))
+l1_clusters = max(1, (l1_size * 8 + cluster - 1) // cluster)
+used = 3 + l1_clusters
+hdr = bytearray(104)
+hdr[0:4] = b'QFI\xfb'
+struct.pack_into('>I', hdr, 4, 3)
+struct.pack_into('>IQ', hdr, 20, bits, size)
+struct.pack_into('>IQQI', hdr, 36, l1_size, 3 * cluster, cluster, 1)
+struct.pack_into('>II', hdr, 96, 4, 104)
+with open(path, 'wb') as f:
+    f.write(hdr)
+    f.seek(cluster)
+    f.write(struct.pack('>Q', 2 * cluster))
+    f.seek(2 * cluster)
+    f.write(b'\x00\x01' * used)
+    f.truncate(used * cluster)
+PY
+    fi
+  fi
+
+  if [[ -n "$src_iso" && -f "$src_iso" ]]; then
+    local iso_base
+    iso_base=$(basename "$src_iso")
+    cp -c "$src_iso" "$THUFUR_VM_DIR/Images/$iso_base" 2>/dev/null || cp "$src_iso" "$THUFUR_VM_DIR/Images/$iso_base"
+    media_list="\"Images/$iso_base\", \"Disks/Disk.qcow2\""
+  fi
+
+  cat << TOMLEOF > "$THUFUR_VM_DIR/config.toml"
+id = "$vm_uuid"
+name = "$host_name"
+
+[guest]
+kind = "windows"
+
+[hardware]
+architecture = "$thufur_arch"
+chipset = "$thufur_chipset"
+cpus = $VM_CPUS
+memory = $VM_MEM_MB
+tpm = true
+serial = false
+vmport = true
+
+[boot]
+firmware = "uefi"
+secure_boot = false
+
+[graphics]
+enabled = true
+auto_resize = true
+identity = "thufur"
+
+[audio]
+enabled = true
+input = true
+
+[network]
+enabled = true
+mode = "nat"
+${ssh_port_toml}
+
+[storage]
+media = [$media_list]
+removable = "Removable/Setup.img"
+
+[tools]
+clipboard = "both"
+commands = true
+TOMLEOF
+
+  [[ -n "$thufur_bin" ]] && "$thufur_bin" check "$THUFUR_VM_DIR" >/dev/null 2>&1 || true
+  echo "Created VM: $THUFUR_VM_DIR (${VM_CPUS} vCPU, $((VM_MEM_MB/1024)) GB RAM)"
+  printf '%s\n' "$(T "下一步：" "Next steps:")"
+  printf '  1. %s\n' "$(T "启动 $(basename "$THUFUR_VM_DIR") 自动装机，进桌面自动弹出 OPONWIN\\setup.cmd" "Start $(basename "$THUFUR_VM_DIR") for unattended install (auto-runs OPONWIN\\setup.cmd on first logon)")"
+  printf '  2. %s\n' "$(T "装完回到 macOS 运行 $0 finish 收尾并建快照" "Return to macOS and run $0 finish to finalize & snapshot")"
+  prompt_start_vm thufur "$THUFUR_VM_DIR"
+}
+
 ask_yn() {
   local prompt="$1" default="${2:-Y}" ans
   if [[ "$default" == "Y" ]]; then
@@ -726,8 +925,18 @@ vmware_is_running() {
   [[ -n "${VMWARE_VM_DIR:-}" ]] && ls -d "$VMWARE_VM_DIR"/*.lck >/dev/null 2>&1
 }
 
+thufur_is_running() {
+  [[ -n "${THUFUR_VM_DIR:-}" && -f "$THUFUR_VM_DIR/Disks/Disk.qcow2" ]] && lsof "$THUFUR_VM_DIR/Disks/Disk.qcow2" >/dev/null 2>&1
+}
+
 vmware_has_media() {
   [[ -n "${VMWARE_VM_DIR:-}" && -f "$VMWARE_VM_DIR/Win.vmx" ]] && grep -qE '^sata0:[12]\.present[[:space:]]*=[[:space:]]*"TRUE"' "$VMWARE_VM_DIR/Win.vmx"
+}
+
+thufur_has_media() {
+  [[ -n "${THUFUR_VM_DIR:-}" && -f "$THUFUR_VM_DIR/config.toml" ]] || return 1
+  grep -qE '^removable[[:space:]]*=|^media[[:space:]]*=.*Images/' "$THUFUR_VM_DIR/config.toml" && return 0
+  ls "$THUFUR_VM_DIR/Images"/*.iso "$THUFUR_VM_DIR/Removable/Setup.img" >/dev/null 2>&1
 }
 
 

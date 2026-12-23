@@ -921,6 +921,32 @@ prompt_start_vm() {
   fi
 }
 
+thufur_ssh_port() {
+  awk -F'=' '/^[[:space:]]*host_port[[:space:]]*=/{gsub(/[^0-9]/,"",$2); print $2; exit}' "$THUFUR_VM_DIR/config.toml" 2>/dev/null || true
+}
+
+ssh_thufur() {
+  local ssh_port
+  if [[ -z "${THUFUR_VM_DIR:-}" || ! -f "$THUFUR_VM_DIR/config.toml" ]]; then
+    echo "Thufur VM not found: ${THUFUR_VM_DIR:-<unset>}" >&2
+    return 1
+  fi
+  ssh_port=$(thufur_ssh_port)
+  if [[ -z "$ssh_port" ]]; then
+    printf '%s\n' "$(T "未在 config.toml 中检测到 SSH 端口映射。" "No SSH port mapping found in config.toml.")" >&2
+    return 1
+  fi
+  if ! thufur_is_running; then
+    printf '%s\n' "$(T "Thufur 虚拟机未运行。" "Thufur VM is not running.")" >&2
+    if [[ -t 0 ]]; then
+      prompt_start_vm thufur "$THUFUR_VM_DIR" use
+      return 0
+    fi
+    return 1
+  fi
+  exec ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$ssh_port" "${WIN_USER:-admin}@127.0.0.1" "$@"
+}
+
 vmware_is_running() {
   [[ -n "${VMWARE_VM_DIR:-}" ]] && ls -d "$VMWARE_VM_DIR"/*.lck >/dev/null 2>&1
 }

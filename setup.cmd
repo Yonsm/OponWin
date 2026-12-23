@@ -18,7 +18,7 @@ net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process cmd -Ver
 set "SD=%~dp0"
 if "%SD:~-1%"=="\" set "SD=%SD:~0,-1%"
 
-set "_ALL_ENV_VARS=WIN_USER WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_GUEST OPT_SSH OPT_TELNET OPT_NOFW OPT_ZH OPT_ZH_FEAT"
+set "_ALL_ENV_VARS=WIN_USER WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_GUEST OPT_SSH OPT_TELNET OPT_NOFW OPT_NODEF OPT_NOWU OPT_SPACE OPT_COMPACT OPT_CLEAN OPT_TELEMETRY OPT_SEARCH OPT_ONEDRIVE OPT_APPX OPT_ZH OPT_ZH_FEAT"
 for %%v in (%_ALL_ENV_VARS%) do if defined %%v set "_ENV_%%v=!%%v!"
 set "WIN_USER=admin"
 set "WIN_NAME="
@@ -98,15 +98,26 @@ if "%OPT_GUEST%"=="0" set "OPT_GUEST=N"
 call :ask OPT_SSH Y "7) 启用 OpenSSH 服务 (+ authorized_keys)" "支持终端免密登录与 SCP 文件传输" "会开放 TCP 22 监听端口" "7) Enable OpenSSH Server (+ authorized_keys)" "Passwordless terminal and SCP access" "Opens TCP 22 listener"
 call :ask OPT_TELNET Y "8) 启用 Telnet 客户端" "方便快速测试端口与调试老旧网络设备" "安装传统明文客户端组件" "8) Enable Telnet Client" "Handy for quick port and legacy device debugging" "Installs legacy unencrypted client feature"
 call :ask OPT_NOFW Y "9) 关闭 Windows 防火墙（全部配置文件）" "局域网与虚拟机开发测试零拦截" "直接暴露在公网或不可信网络时缺少主机防火墙" "9) Disable Windows Firewall (All Profiles)" "Zero inbound blocking for LAN/VM dev and testing" "No host firewall if directly exposed to untrusted/public networks"
+call :ask OPT_NODEF Y "10) 禁用 Windows Defender" "消除实时扫描 CPU/磁盘占用与误报" "关闭系统自带实时防病毒保护" "10) Disable Windows Defender" "Zero AV CPU/disk spikes and no false positives" "No built-in real-time antivirus protection"
+call :ask OPT_NOWU Y "11) 禁用 Windows Update 自动更新" "杜绝后台下载与意外强制重启" "不再自动接收系统安全补丁" "11) Disable Windows Update" "No background downloads or unexpected forced reboots" "No automatic security patches"
+call :ask OPT_SPACE Y "12) 释放磁盘空间（关保留存储/还原/WinRE + 清理 WinSxS）" "可节省约 8-10GB 磁盘空间" "无系统还原点与 WinRE 恢复环境" "12) Reclaim Disk Space (disable ReservedStorage/Restore/WinRE + clean WinSxS)" "Saves ~8-10GB disk space" "No System Restore points or WinRE recovery environment"
+call :ask OPT_COMPACT N "12b) 启用 CompactOS 系统压缩" "额外节省约 1.5-2GB 空间（适合 16GB 小盘）" "增加安装耗时并带来轻微 CPU 解压开销" "12b) Enable CompactOS System Compression" "Saves ~1.5-2GB extra disk space (useful on 16GB drives)" "Adds setup time and slight CPU decompression overhead"
+call :ask OPT_CLEAN Y "12c) 清理临时目录、PerfLogs、Windows.old 与通知数据库" "清理安装残留与临时文件，释放空间" "会删除 C:\Windows.old（覆盖升级后无法回退旧系统）" "12c) Clean Temp Folders, PerfLogs, Windows.old and Notification DB" "Frees leftover install/temp files and resets stale notifications" "Deletes C:\Windows.old (cannot roll back an in-place upgrade)"
+call :ask OPT_TELEMETRY Y "13) 禁用遥测、后台/Edge 策略、非必要服务与 FOD" "降低内存占用与后台唤醒频率" "会移除快速助手、人脸登录、数学识别与步骤记录器" "13) Disable Telemetry, Cloud/BG Policies, Extra Services and Unused FODs" "Lower RAM usage and fewer background wakeups" "Removes QuickAssist, HelloFace, MathRecognizer, StepsRecorder"
+set "DEF_SEARCH=Y"
+call :ask OPT_SEARCH %DEF_SEARCH% "13c) 启用 Windows 搜索索引 (WSearch)" "开始菜单即搜即得且不做全盘重索引" "后台索引会占用少量内存与磁盘写入" "13c) Enable Windows Search Index (WSearch, Start Menu + Users)" "Instant Start Menu search without full-drive indexing" "Background indexing uses extra RAM and disk writes"
+call :ask OPT_ONEDRIVE Y "14) 卸载并禁用 OneDrive" "彻底移除 OneDrive 同步组件与侧边栏入口" "无法使用系统内置 OneDrive 同步" "14) Uninstall and Disable OneDrive" "Removes OneDrive sync agent and Explorer clutter" "Built-in OneDrive sync unavailable"
+call :ask OPT_APPX Y "15) 精简消费级预装 AppX 应用（Home/Pro 收益大，LTSC 极少）" "净化开始菜单，Home/Pro 可省 1-2GB" "卸载预装消费级应用（保留终端/记事本/商店）" "15) Remove Consumer AppX Bloat (main benefit on Home/Pro; minimal on LTSC)" "Cleaner Start menu, saves ~1-2GB on Home/Pro" "Removes preinstalled consumer apps (keeps Terminal/Notepad/Store)"
 if "%NEED_ZH%"=="1" (call :ask OPT_ZH Y "16) 安装简体中文语言包并切换系统/界面语言" "启用完整中文界面与微软拼音输入法" "需要联网下载（约 1-3 分钟）并重启" "16) Install zh-CN Language Pack and switch UI/system locale to Chinese" "Full Chinese UI and Microsoft Pinyin IME" "Requires internet (~1-3 min download) and reboot") else if not defined OPT_ZH set "OPT_ZH=N"
 if /i "%OPT_ZH%"=="Y" (call :ask OPT_ZH_FEAT N "16b) 附加安装中文手写、语音识别、TTS 与 OCR" "支持中文手写输入、语音与文字识别" "额外下载约 500MB-1GB 且安装更慢" "16b) Also install extra zh-CN Features (Handwriting, Speech, TTS, OCR)" "Enables Chinese handwriting, voice recognition, TTS and OCR" "Adds ~500MB-1GB download and much longer install time") else if not defined OPT_ZH_FEAT set "OPT_ZH_FEAT=N"
 
 echo.
 echo Plan: AutoLogon=%OPT_AUTOLOGON% Pwr=%OPT_PWR% NoPage=%OPT_NOPAGE% Desktop=%OPT_DESKTOP% TaskPin=%OPT_TASKPIN% TaskUI=%OPT_TASKUI% Explorer=%OPT_EXPLORER% Pinyin=%OPT_PINYIN% Shuangpin=%OPT_SHUANGPIN%
-echo       RDP=%OPT_RDP% SSH=%OPT_SSH% Telnet=%OPT_TELNET% NoFW=%OPT_NOFW% zh-CN=%OPT_ZH% zh-Feat=%OPT_ZH_FEAT%
+echo       RDP=%OPT_RDP% SSH=%OPT_SSH% Telnet=%OPT_TELNET% NoFW=%OPT_NOFW% NoDef=%OPT_NODEF% NoWU=%OPT_NOWU% Space=%OPT_SPACE% Compact=%OPT_COMPACT% Clean=%OPT_CLEAN%
+echo       Telemetry=%OPT_TELEMETRY% Search=%OPT_SEARCH% NoOneDrive=%OPT_ONEDRIVE% NoAppX=%OPT_APPX% zh-CN=%OPT_ZH% zh-Feat=%OPT_ZH_FEAT%
 
 echo.
-echo [1/9] Base system
+echo [1/12] Base system
 if defined WIN_NAME reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v RegisteredOwner /t REG_SZ /d "%WIN_NAME%" /f >nul
 if defined WIN_CORP reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v RegisteredOrganization /t REG_SZ /d "%WIN_CORP%" /f >nul
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f >nul
@@ -120,7 +131,7 @@ if defined WIN_TEMP (
   if not exist "%WIN_TEMP%" mkdir "%WIN_TEMP%"
 )
 
-echo [2/9] AutoLogon + silent UAC + NoLockScreen (%OPT_AUTOLOGON%)
+echo [2/12] AutoLogon + silent UAC + NoLockScreen (%OPT_AUTOLOGON%)
 if /i not "%OPT_AUTOLOGON%"=="Y" goto step3
 set "WL=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
 net user "%WIN_USER%" >nul 2>&1 && (
@@ -137,7 +148,7 @@ reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v Cons
 reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v PromptOnSecureDesktop /t REG_DWORD /d 0 /f >nul
 
 :step3
-echo [3/9] Power (%OPT_PWR%) + Pagefile off (%OPT_NOPAGE%)
+echo [3/12] Power (%OPT_PWR%) + Pagefile off (%OPT_NOPAGE%)
 if /i not "%OPT_PWR%"=="Y" goto step3_page
 powercfg -h off >nul 2>&1
 powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1
@@ -154,7 +165,7 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management
 del /f /q C:\pagefile.sys D:\pagefile.sys >nul 2>&1
 
 :step4
-echo [4/9] Solid blue desktop (%OPT_DESKTOP%)
+echo [4/12] Solid blue desktop (%OPT_DESKTOP%)
 if /i not "%OPT_DESKTOP%"=="Y" goto step5
 reg delete "HKCU\Control Panel\Desktop" /v TranscodedImageCache /f >nul 2>&1
 del /f /q "%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper" >nul 2>&1
@@ -167,7 +178,7 @@ reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers" /v 
 powershell -NoProfile -Command "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; [ComImport,Guid(\"B92B56A9-8B55-4E14-9A89-0199BBB6F93B\"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IDW { void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m,[MarshalAs(UnmanagedType.LPWStr)] string w); [return:MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m); [return:MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint i); uint GetMonitorDevicePathCount(); void GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m, out long r); void SetBackgroundColor(uint c); uint GetBackgroundColor(); } public class DW { public static void SetSolid(uint c){ var d=(IDW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(\"C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD\"))); d.SetBackgroundColor(c); d.SetWallpaper(null,\"\"); } }'; [DW]::SetSolid(0x00B16300)" >nul 2>&1
 
 :step5
-echo [5/9] Desktop icons (%OPT_DESKTOP%)
+echo [5/12] Desktop icons (%OPT_DESKTOP%)
 if /i not "%OPT_DESKTOP%"=="Y" goto step6
 for %%g in (
   "{645FF040-5081-101B-9F08-00AA002F954E}"
@@ -179,7 +190,7 @@ for %%g in (
 del /f /q "%PUBLIC%\Desktop\Microsoft Edge.lnk" "%USERPROFILE%\Desktop\Microsoft Edge.lnk" >nul 2>&1
 
 :step6
-echo [6/9] Registry tweaks + TaskPin (%OPT_TASKPIN%) + TaskUI (%OPT_TASKUI%) + Explorer (%OPT_EXPLORER%) + Pinyin (%OPT_PINYIN%)
+echo [6/12] Registry tweaks + TaskPin (%OPT_TASKPIN%) + TaskUI (%OPT_TASKUI%) + Explorer (%OPT_EXPLORER%) + Pinyin (%OPT_PINYIN%)
 set "ANY_REG=N"
 for %%o in (%OPT_DESKTOP% %OPT_TASKPIN% %OPT_TASKUI% %OPT_EXPLORER% %OPT_PINYIN%) do if /i "%%o"=="Y" set "ANY_REG=Y"
 if /i "%ANY_REG%"=="Y" if exist "%SD%\setup.reg" (
@@ -217,7 +228,7 @@ if /i "%NEED_SHELL_RESTART%"=="Y" (
 
 if /i "%OPT_SHUANGPIN%"=="Y" reg add "HKCU\Software\Microsoft\InputMethod\Settings\CHS" /v "Enable Double Pinyin" /t REG_DWORD /d 1 /f >nul
 
-echo [7/9] Guest Tools (%OPT_GUEST%) + RDP (%OPT_RDP%) + Firewall off (%OPT_NOFW%)
+echo [7/12] Guest Tools (%OPT_GUEST%) + RDP (%OPT_RDP%) + Firewall off (%OPT_NOFW%)
 set "DEFER_THT=0"
 if /i not "%OPT_GUEST%"=="Y" goto net_ok
 set "VMT="
@@ -277,7 +288,7 @@ if /i "%OPT_RDP%"=="Y" (
 )
 if /i "%OPT_NOFW%"=="Y" netsh advfirewall set allprofiles state off >nul 2>&1
 
-echo [8/9] OpenSSH (%OPT_SSH%) + Telnet (%OPT_TELNET%)
+echo [8/12] OpenSSH (%OPT_SSH%) + Telnet (%OPT_TELNET%)
 if /i not "%OPT_SSH%"=="Y" goto step8_telnet
 sc query sshd >nul 2>&1 && goto ssh_cfg
 for %%s in (wuauserv UsoSvc) do sc config %%s start= demand >nul 2>&1
@@ -298,7 +309,7 @@ if /i "%OPT_TELNET%"=="Y" (
   dism /english /online /get-featureinfo /featurename:TelnetClient 2>nul | findstr /C:"Enabled" >nul || dism /online /enable-feature /featurename:TelnetClient /norestart >nul
 )
 
-echo [9/9] Language (%OPT_ZH%) + Activation
+echo [9/12] Language (%OPT_ZH%) + Activation
 if /i not "%OPT_ZH%"=="Y" goto step9_key
 :zh_try
 powershell -NoProfile -Command "if(-not(Get-InstalledLanguage -Language zh-CN -ErrorAction SilentlyContinue)){sc.exe config wuauserv start= demand | Out-Null; sc.exe config UsoSvc start= demand | Out-Null; if($env:OPT_ZH_FEAT -eq 'Y'){Write-Host '  Installing zh-CN language pack + full features...'; Install-Language zh-CN}else{Write-Host '  Installing zh-CN language pack (UI + BasicTyping)...'; Install-Language zh-CN -ExcludeFeatures; Add-WindowsCapability -Online -Name Language.Basic~~~zh-CN~0.0.1.0 -ErrorAction SilentlyContinue | Out-Null}}; if(Get-InstalledLanguage -Language zh-CN -ErrorAction SilentlyContinue){Set-WinUserLanguageList -LanguageList zh-CN,en-US -Force; Set-WinUILanguageOverride -Language zh-CN; Set-Culture zh-CN; Set-WinHomeLocation -GeoId 45; Set-WinSystemLocale zh-CN; Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true; exit 0}; exit 1"
@@ -313,15 +324,126 @@ if /i "!ZH_RETRY:~0,1!"=="y" goto zh_try
 :zh_fail_note
 if "%IS_ZH%"=="1" (echo   [恢复] 暂跳过中文包继续执行，重启后重新运行 setup.cmd 即可重试。) else (echo   [Recovery] Continuing without zh-CN. Reboot and re-run setup.cmd as Administrator to retry.)
 :step9_key
-if not defined WIN_KEY if not defined WIN_KMS_HOST goto step9_done
+if not defined WIN_KEY if not defined WIN_KMS_HOST goto step10
 set "SKIP_ACT=0"
 for /f "delims=" %%a in ('powershell -NoProfile -Command "$k=($env:WIN_KEY -replace '.*-',''); $m=($env:KEY_AUTO -ne '1' -or $env:KEY_SWITCH -eq '1'); $p=Get-CimInstance SoftwareLicensingProduct -Filter 'ApplicationId=''55c92734-d682-4d71-983e-d6ec3f16059f'' and PartialProductKey is not null' -EA SilentlyContinue | Where-Object {$_.LicenseStatus -eq 1 -and (-not $m -or -not $k -or $_.PartialProductKey -ieq $k)}; if($p){1}else{0}" 2^>nul') do set "SKIP_ACT=%%a"
-if "%SKIP_ACT%"=="1" goto step9_done
+if "%SKIP_ACT%"=="1" goto step10
 if defined WIN_KEY cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ipk %WIN_KEY% >nul 2>&1
 if defined WIN_KMS_HOST cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /skms %WIN_KMS_HOST% >nul 2>&1
 cscript //nologo "%SystemRoot%\System32\slmgr.vbs" /ato >nul 2>&1
 
-:step9_done
+:step10
+echo [10/12] Defender off (%OPT_NODEF%)
+if /i not "%OPT_NODEF%"=="Y" goto step11
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender" /v DisableAntiSpyware /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection" /v DisableRealtimeMonitoring /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Microsoft\Windows Defender\Features" /v TamperProtection /t REG_DWORD /d 4 /f >nul 2>&1
+powershell -NoProfile -Command "Set-MpPreference -DisableRealtimeMonitoring $true -DisableBehaviorMonitoring $true -DisableIOAVProtection $true -DisableScriptScanning $true -MAPSReporting Disabled -SubmitSamplesConsent NeverSend" >nul 2>&1
+sc config WinDefend start= disabled >nul 2>&1
+net stop WinDefend >nul 2>&1
+net stop Sense >nul 2>&1
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Systray" /v HideSystray /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableNotifications /t REG_DWORD /d 1 /f >nul
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v SecurityHealth /f >nul 2>&1
+taskkill /f /im SecurityHealthSystray.exe >nul 2>&1
+
+:step11
+echo [11/12] Space (%OPT_SPACE%) + Telemetry/FOD (%OPT_TELEMETRY%) + OneDrive (%OPT_ONEDRIVE%) + AppX (%OPT_APPX%)
+if /i not "%OPT_SPACE%"=="Y" goto step11_tel
+dism /online /set-reservedstoragestate /state:disabled >nul 2>&1
+powershell -NoProfile -Command "Disable-ComputerRestore -Drive 'C:\'" >nul 2>&1
+vssadmin delete shadows /all /quiet >nul 2>&1
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\CrashControl" /v CrashDumpEnabled /t REG_DWORD /d 0 /f >nul
+reagentc /disable >nul 2>&1
+if exist "C:\Windows\System32\Recovery\Winre.wim" (
+  attrib -h -s -r "C:\Windows\System32\Recovery\Winre.wim" >nul 2>&1
+  del /f /q "C:\Windows\System32\Recovery\Winre.wim" >nul 2>&1
+)
+fsutil behavior set disablelastaccess 1 >nul
+
+:step11_tel
+if /i not "%OPT_TELEMETRY%"=="Y" goto step11_search
+reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v Disabled /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\StorageSense" /v AllowStorageSenseGlobal /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v StartupBoostEnabled /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v BackgroundModeEnabled /t REG_DWORD /d 0 /f >nul
+for %%v in (HideFirstRunExperience NewTabPageQuickLinksEnabled SyncDisabled) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 1 /f >nul
+for %%v in (NewTabPageContentEnabled NewTabPageHideDefaultTopSites ShowRecommendationsEnabled EdgeShoppingAssistantEnabled HubsSidebarEnabled SpotlightExperiencesAndRecommendationsEnabled DefaultBrowserSettingEnabled DiagnosticData PersonalizationReportingEnabled BrowserSignin UserFeedbackAllowed AutofillCreditCardEnabled PromotionalTabsEnabled) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization" /v DODownloadMode /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR" /v AllowAutoGameMode /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v DisableWindowsConsumerFeatures /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v DisableSoftLanding /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy" /v LetAppsRunInBackground /t REG_DWORD /d 2 /f >nul
+for %%s in (SysMain DiagTrack WerSvc Spooler edgeupdate edgeupdatem MapsBroker RemoteRegistry RetailDemo XblAuthManager XblGameSave XboxGipSvc XboxNetApiSvc) do (
+  sc stop %%s >nul 2>&1
+  sc config %%s start= disabled >nul 2>&1
+)
+for /f "tokens=1 delims=," %%t in ('schtasks /query /fo csv /nh 2^>nul ^| findstr /i "MicrosoftEdgeUpdate"') do (
+  schtasks /change /tn %%t /disable >nul 2>&1
+)
+for %%t in ("\Microsoft\Windows\Customer Experience Improvement Program\Consolidator" "\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip" "\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser") do (
+  schtasks /change /tn %%t /disable >nul 2>&1
+)
+for %%v in (EnablePrefetcher EnableSuperfetch) do reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters" /v %%v /t REG_DWORD /d 0 /f >nul
+powershell -NoProfile -Command "Get-WindowsCapability -Online | Where-Object {$_.State -eq 'Installed' -and $_.Name -match '^(App\.Support\.QuickAssist|MathRecognizer|App\.StepsRecorder|Hello\.Face)'} | Remove-WindowsCapability -Online -ErrorAction SilentlyContinue | Out-Null" >nul 2>&1
+
+:step11_search
+if /i "%OPT_SEARCH%"=="Y" (
+  sc config WSearch start= delayed-auto >nul 2>&1
+  net start WSearch >nul 2>&1
+) else (
+  sc stop WSearch >nul 2>&1
+  sc config WSearch start= disabled >nul 2>&1
+)
+
+:step11_od
+if /i not "%OPT_ONEDRIVE%"=="Y" goto step11_appx
+taskkill /f /im OneDrive.exe >nul 2>&1
+if exist "%SystemRoot%\SysWOW64\OneDriveSetup.exe" "%SystemRoot%\SysWOW64\OneDriveSetup.exe" /uninstall >nul 2>&1
+if exist "%SystemRoot%\System32\OneDriveSetup.exe" "%SystemRoot%\System32\OneDriveSetup.exe" /uninstall >nul 2>&1
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\OneDrive" /v DisableFileSyncNGSC /t REG_DWORD /d 1 /f >nul
+
+:step11_appx
+if /i not "%OPT_APPX%"=="Y" goto step11_cleanup
+powershell -NoProfile -Command "$re='^(Microsoft\.(BingNews|BingWeather|BingSearch|GetHelp|Getstarted|MicrosoftOfficeHub|MicrosoftSolitaireCollection|People|Todos|WindowsFeedbackHub|XboxApp|XboxGamingOverlay|XboxIdentityProvider|XboxSpeechToTextOverlay|Xbox\.TCUI|YourPhone|ZuneMusic|ZuneVideo|549981C3F5F10|OutlookForWindows)|Clipchamp\.Clipchamp|MicrosoftCorporationII\.QuickAssist|MicrosoftTeams|MSTeams)$'; Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -match $re} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null; Get-AppxPackage -AllUsers | Where-Object {$_.Name -match $re} | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Out-Null" >nul 2>&1
+
+:step11_cleanup
+if /i "%OPT_SPACE%"=="Y" (
+  echo   Cleaning up WinSxS component store...
+  dism /online /cleanup-image /startcomponentcleanup /resetbase
+)
+if /i "%OPT_COMPACT%"=="Y" compact /compactos:always
+
+:wu_off
+echo [12/12] Windows Update off (%OPT_NOWU%) + clean temp (%OPT_CLEAN%)
+if /i not "%OPT_NOWU%"=="Y" goto step12_temp
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v NoAutoUpdate /t REG_DWORD /d 1 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v AUOptions /t REG_DWORD /d 2 /f >nul
+for %%s in (wuauserv UsoSvc WaaSMedicSvc) do net stop %%s >nul 2>&1
+for %%s in (wuauserv UsoSvc) do sc config %%s start= disabled >nul 2>&1
+reg add "HKLM\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc" /v Start /t REG_DWORD /d 4 /f >nul 2>&1
+rd /s /q "%SystemRoot%\SoftwareDistribution\Download" >nul 2>&1
+mkdir "%SystemRoot%\SoftwareDistribution\Download" >nul 2>&1
+:step12_temp
+if /i not "%OPT_CLEAN%"=="Y" goto step12_done
+for %%d in ("%SystemRoot%\Temp" "%LOCALAPPDATA%\Temp" "%WIN_TEMP%") do (
+  if not "%%~d"=="" if exist "%%~d" (
+    del /f /s /q "%%~d\*" >nul 2>&1
+    for /d %%s in ("%%~d\*") do rd /s /q "%%~s" >nul 2>&1
+  )
+)
+if not exist "%SystemRoot%\Temp" mkdir "%SystemRoot%\Temp" >nul 2>&1
+if defined WIN_TEMP if not exist "%WIN_TEMP%" mkdir "%WIN_TEMP%" >nul 2>&1
+rd /s /q C:\PerfLogs C:\PerfLog >nul 2>&1
+if exist C:\Windows.old (
+  takeown /F C:\Windows.old /A /R /D Y >nul 2>&1
+  icacls C:\Windows.old /grant *S-1-5-32-544:F /T /C /Q >nul 2>&1
+  rd /s /q C:\Windows.old >nul 2>&1
+)
+powershell -NoProfile -Command "$svc=Get-CimInstance Win32_Service | Where-Object Name -like WpnUserService*; if($svc -and $svc.ProcessId -gt 0){Stop-Process -Id $svc.ProcessId -Force -EA SilentlyContinue}; Start-Sleep -Milliseconds 500; Remove-Item \"$env:LOCALAPPDATA\Microsoft\Windows\Notifications\wpndatabase.db*\" -Force -EA SilentlyContinue; if($svc){Start-Service $svc.Name -EA SilentlyContinue}" >nul 2>&1
+
+:step12_done
 if "%DEFER_THT%"=="1" (
   echo   Installing Thufur Tools silently ^(will reboot to enable Test Mode^)...
   if defined THT_AGENT (

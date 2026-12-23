@@ -1,0 +1,17 @@
+authorized_keys
+vmware-tools/
+thufur-tools/
+*.iso
+*.img
+*.aria2
+*.part
+*.tmp
+*.qcow2
+*.vmdk
+*.vmwarevm/
+*.thufur/
+*.restoring.*/
+*.old.*/
+out/
+.DS_Store
+TODO.md

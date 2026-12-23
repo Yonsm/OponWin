@@ -1,7 +1,7 @@
 @echo off
 :: ============================================================
 ::  OponWin setup.cmd - Universal Windows 10/11 post-install
-::  Auto-detects VM, UI language and Windows edition GVLK.
+::  Auto-detects VM, UI language, Windows edition GVLK & UWF Phase 2.
 ::  Run as Administrator. Args: /y = accept defaults, /zh|/en = force UI language
 :: ============================================================
 chcp | findstr /c:"65001" >nul || (chcp 65001 >nul & cmd /c ""%~f0" %*" & exit /b)
@@ -18,7 +18,7 @@ net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process cmd -Ver
 set "SD=%~dp0"
 if "%SD:~-1%"=="\" set "SD=%SD:~0,-1%"
 
-set "_ALL_ENV_VARS=WIN_USER WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_GUEST OPT_SSH OPT_TELNET OPT_NOFW OPT_NODEF OPT_NOWU OPT_SPACE OPT_COMPACT OPT_CLEAN OPT_TELEMETRY OPT_SEARCH OPT_ONEDRIVE OPT_APPX OPT_ZH OPT_ZH_FEAT"
+set "_ALL_ENV_VARS=WIN_USER WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_GUEST OPT_SSH OPT_TELNET OPT_NOFW OPT_NODEF OPT_NOWU OPT_SPACE OPT_COMPACT OPT_CLEAN OPT_TELEMETRY OPT_UWF OPT_SEARCH OPT_ONEDRIVE OPT_APPX OPT_ZH OPT_ZH_FEAT"
 for %%v in (%_ALL_ENV_VARS%) do if defined %%v set "_ENV_%%v=!%%v!"
 set "WIN_USER=admin"
 set "WIN_NAME="
@@ -29,9 +29,10 @@ set "WIN_LABEL=WIN"
 set "WIN_TEMP=C:\TEMP"
 set "WIN_KEY=auto"
 set "WIN_KMS_HOST=kms.03k.org"
+set "UWF_OVERLAY_MB="
 call :load_env "%SD%\setup.env"
 for %%v in (%_ALL_ENV_VARS%) do if defined _ENV_%%v set "%%v=!_ENV_%%v!"
-for %%v in (WIN_KEY WIN_KMS_HOST) do if defined %%v set "%%v=!%%v: =!"
+for %%v in (WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB) do if defined %%v set "%%v=!%%v: =!"
 
 set "BUILD="
 for /f "tokens=3" %%b in ('reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild 2^>nul') do set "BUILD=%%b"
@@ -53,11 +54,17 @@ if /i "%WIN_KEY%"=="auto" (
   if not defined WIN_KEY set "WIN_KMS_HOST="
 )
 
+set "UWF_INSTALLED=0"
+if exist "%SystemRoot%\System32\uwfmgr.exe" set "UWF_INSTALLED=1"
+set "DEF_UWF=N"
+
 set "UI_CULTURE="
 set "IS_VM=0"
-for /f "tokens=1-2 delims=|" %%a in ('powershell -NoProfile -Command "$c=Get-CimInstance Win32_ComputerSystem -EA SilentlyContinue; $v=if(($c.Manufacturer+' '+$c.Model) -match 'VMware|QEMU|Thufur|Virtual|KVM|Bochs|Parallels|Xen|Hyper-V'){1}else{0}; $ui=(Get-WinUILanguageOverride).Name; if(-not $ui){$ui=@((Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -EA 0).PreferredUILanguages)[0]}; if(-not $ui){$ui=(Get-Culture).Name}; $ui+'|'+$v" 2^>nul') do (
+set "UWF_STATE=none"
+for /f "tokens=1-3 delims=|" %%a in ('powershell -NoProfile -Command "$c=Get-CimInstance Win32_ComputerSystem -EA SilentlyContinue; $v=if(($c.Manufacturer+' '+$c.Model) -match 'VMware|QEMU|Thufur|Virtual|KVM|Bochs|Parallels|Xen|Hyper-V'){1}else{0}; $u='none'; if($env:UWF_INSTALLED -eq '1'){$f=Get-CimInstance -Namespace root\standardcimv2\embedded -ClassName UWF_Filter -EA SilentlyContinue; $u=if(-not $f){'unknown'}elseif($f.CurrentEnabled -and -not $f.NextEnabled){'disabling'}elseif($f.CurrentEnabled){'on'}elseif($f.NextEnabled){'pending'}else{'off'}}; $ui=(Get-WinUILanguageOverride).Name; if(-not $ui){$ui=@((Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -EA 0).PreferredUILanguages)[0]}; if(-not $ui){$ui=(Get-Culture).Name}; $ui+'|'+$v+'|'+$u" 2^>nul') do (
   set "UI_CULTURE=%%a"
   set "IS_VM=%%b"
+  set "UWF_STATE=%%c"
 )
 if exist "%SD%\vmware-tools" set "IS_VM=1"
 if exist "%SD%\thufur-tools" set "IS_VM=1"
@@ -68,16 +75,62 @@ if /i "%LANG_OVR%"=="zh" set "IS_ZH=1"
 if /i "%LANG_OVR%"=="en" set "IS_ZH=0"
 set "NEED_ZH=0"
 if "%IS_WIN11%"=="1" if /i not "%UI_CULTURE%"=="zh-CN" set "NEED_ZH=1"
+if "%UWF_STATE%"=="off" set "DEF_UWF=Y"
 
 set "SKIP_ASK=0"
 if /i "%AUTO%"=="/y" set "SKIP_ASK=1"
 if "%IS_ZH%"=="1" (
-  echo 当前机器: %COMPUTERNAME% ^(虚拟机: %IS_VM%, 版本: %BUILD%, SKU: %EDITION%^) ^|^| 语言: %UI_CULTURE%
+  set "UWF_LABEL=未安装"
+  if "%UWF_STATE%"=="unknown" set "UWF_LABEL=状态未知（可能需重启完成安装）"
+  if "%UWF_STATE%"=="off" set "UWF_LABEL=已安装未启用"
+  if "%UWF_STATE%"=="pending" set "UWF_LABEL=已安装待重启启用"
+  if "%UWF_STATE%"=="disabling" set "UWF_LABEL=已关闭，待重启生效"
+  if "%UWF_STATE%"=="on" set "UWF_LABEL=已启用（只读保护中）"
+  echo 当前机器: %COMPUTERNAME% ^(虚拟机: %IS_VM%, 版本: %BUILD%, SKU: %EDITION%, UWF: !UWF_LABEL!^) ^|^| 语言: %UI_CULTURE%
   if "%SKIP_ASK%"=="0" echo 按回车使用默认值，输入 y/n 选择，或输入 a 接受全部剩余默认项。
 ) else (
-  echo Machine: %COMPUTERNAME% ^(VM: %IS_VM%, Build: %BUILD%, Edition: %EDITION%^) ^|^| UI: %UI_CULTURE%
+  set "UWF_LABEL=not installed"
+  if "%UWF_STATE%"=="unknown" set "UWF_LABEL=unknown (reboot may be pending)"
+  if "%UWF_STATE%"=="off" set "UWF_LABEL=installed, disabled"
+  if "%UWF_STATE%"=="pending" set "UWF_LABEL=installed, pending reboot"
+  if "%UWF_STATE%"=="disabling" set "UWF_LABEL=disabled, pending reboot"
+  if "%UWF_STATE%"=="on" set "UWF_LABEL=active (read-only)"
+  echo Machine: %COMPUTERNAME% ^(VM: %IS_VM%, Build: %BUILD%, Edition: %EDITION%, UWF: !UWF_LABEL!^) ^|^| UI: %UI_CULTURE%
   if "%SKIP_ASK%"=="0" echo Press Enter for default, y/n to choose, or a to accept all remaining defaults.
 )
+if "%UWF_STATE%"=="disabling" (
+  if "%IS_ZH%"=="1" (
+    echo [WARN] UWF 已标记关闭但尚未重启，本次对 C 盘的更改仍会丢失。请重启后再运行 setup.cmd。
+  ) else (
+    echo [WARN] UWF is marked disabled but reboot is pending; changes to C: will still be discarded. Reboot and re-run setup.cmd.
+  )
+)
+if not "%UWF_STATE%"=="on" goto uwf_banner_done
+if "%IS_ZH%"=="1" goto uwf_on_zh
+echo [WARN] UWF read-only protection is active; changes to C: will be discarded on reboot.
+echo   To service: 1. uwfmgr filter disable  2. reboot  3. re-run setup.cmd
+echo   To re-protect: uwfmgr filter enable ^&^& shutdown /r /t 0
+goto uwf_on_ask
+:uwf_on_zh
+echo [WARN] UWF 只读保护已启用，本次对 C 盘的更改重启后会丢失。
+echo   维护步骤: 1. uwfmgr filter disable  2. 重启  3. 重跑 setup.cmd
+echo   恢复保护: uwfmgr filter enable ^&^& shutdown /r /t 0
+:uwf_on_ask
+if "%SKIP_ASK%"=="1" goto uwf_banner_done
+set "UWF_DIS="
+if "%IS_ZH%"=="1" (set /p "UWF_DIS=  是否现在关闭 UWF 保护并退出（需重启后生效）？[y/N]: ") else (set /p "UWF_DIS=  Disable UWF now and exit (takes effect after reboot)? [y/N]: ")
+if defined UWF_DIS set "UWF_DIS=!UWF_DIS: =!"
+if not defined UWF_DIS goto uwf_banner_done
+if /i not "!UWF_DIS:~0,1!"=="y" goto uwf_banner_done
+uwfmgr filter disable >nul
+if errorlevel 1 (
+  if "%IS_ZH%"=="1" (echo   [WARN] uwfmgr filter disable 失败。) else (echo   [WARN] uwfmgr filter disable failed.)
+  goto uwf_banner_done
+)
+if "%IS_ZH%"=="1" (echo   已关闭 UWF，请重启后再运行 setup.cmd。) else (echo   UWF disabled. Reboot and re-run setup.cmd.)
+pause
+exit /b 0
+:uwf_banner_done
 
 call :ask OPT_AUTOLOGON Y "1) 自动登录 + 静默 UAC + 禁用锁屏" "开机直达桌面，免 UAC 提权弹窗" "公用电脑本地提权门槛降低" "1) AutoLogon + Silent UAC + Disable LockScreen" "Zero login or UAC elevation prompts" "Lower local privilege barrier on shared machines"
 call :ask OPT_PWR Y "2) 高性能电源计划 + 禁用休眠" "释放与内存等大的 hiberfil.sys 并防止自动休眠断连" "笔记本功耗偏高且无法休眠" "2) High Performance Power + Disable Hibernate" "Saves RAM-sized hiberfil.sys and prevents sleep interrupts" "Higher power usage on laptops, no hibernate state"
@@ -104,7 +157,9 @@ call :ask OPT_SPACE Y "12) 释放磁盘空间（关保留存储/还原/WinRE + �
 call :ask OPT_COMPACT N "12b) 启用 CompactOS 系统压缩" "额外节省约 1.5-2GB 空间（适合 16GB 小盘）" "增加安装耗时并带来轻微 CPU 解压开销" "12b) Enable CompactOS System Compression" "Saves ~1.5-2GB extra disk space (useful on 16GB drives)" "Adds setup time and slight CPU decompression overhead"
 call :ask OPT_CLEAN Y "12c) 清理临时目录、PerfLogs、Windows.old 与通知数据库" "清理安装残留与临时文件，释放空间" "会删除 C:\Windows.old（覆盖升级后无法回退旧系统）" "12c) Clean Temp Folders, PerfLogs, Windows.old and Notification DB" "Frees leftover install/temp files and resets stale notifications" "Deletes C:\Windows.old (cannot roll back an in-place upgrade)"
 call :ask OPT_TELEMETRY Y "13) 禁用遥测、后台/Edge 策略、非必要服务与 FOD" "降低内存占用与后台唤醒频率" "会移除快速助手、人脸登录、数学识别与步骤记录器" "13) Disable Telemetry, Cloud/BG Policies, Extra Services and Unused FODs" "Lower RAM usage and fewer background wakeups" "Removes QuickAssist, HelloFace, MathRecognizer, StepsRecorder"
+call :ask OPT_UWF %DEF_UWF% "13b) 启用 UWF 内存只读还原保护（Enterprise/IoT/LTSC）" "写入仅驻留内存、重启自动还原（两阶段启用，缓存自适应）" "仅限 Enterprise/IoT/LTSC，开启后 C 盘重启不保留更改" "13b) Enable UWF RAM Overlay Read-Only Protection (Enterprise/IoT/LTSC)" "Writes stay in RAM and reset on reboot (2-phase setup, auto-sized)" "Requires Enterprise/IoT/LTSC; changes on C: are discarded on reboot"
 set "DEF_SEARCH=Y"
+if /i "%OPT_UWF%"=="Y" set "DEF_SEARCH=N"
 call :ask OPT_SEARCH %DEF_SEARCH% "13c) 启用 Windows 搜索索引 (WSearch)" "开始菜单即搜即得且不做全盘重索引" "后台索引会占用少量内存与磁盘写入" "13c) Enable Windows Search Index (WSearch, Start Menu + Users)" "Instant Start Menu search without full-drive indexing" "Background indexing uses extra RAM and disk writes"
 call :ask OPT_ONEDRIVE Y "14) 卸载并禁用 OneDrive" "彻底移除 OneDrive 同步组件与侧边栏入口" "无法使用系统内置 OneDrive 同步" "14) Uninstall and Disable OneDrive" "Removes OneDrive sync agent and Explorer clutter" "Built-in OneDrive sync unavailable"
 call :ask OPT_APPX Y "15) 精简消费级预装 AppX 应用（Home/Pro 收益大，LTSC 极少）" "净化开始菜单，Home/Pro 可省 1-2GB" "卸载预装消费级应用（保留终端/记事本/商店）" "15) Remove Consumer AppX Bloat (main benefit on Home/Pro; minimal on LTSC)" "Cleaner Start menu, saves ~1-2GB on Home/Pro" "Removes preinstalled consumer apps (keeps Terminal/Notepad/Store)"
@@ -114,7 +169,7 @@ if /i "%OPT_ZH%"=="Y" (call :ask OPT_ZH_FEAT N "16b) 附加安装中文手写、
 echo.
 echo Plan: AutoLogon=%OPT_AUTOLOGON% Pwr=%OPT_PWR% NoPage=%OPT_NOPAGE% Desktop=%OPT_DESKTOP% TaskPin=%OPT_TASKPIN% TaskUI=%OPT_TASKUI% Explorer=%OPT_EXPLORER% Pinyin=%OPT_PINYIN% Shuangpin=%OPT_SHUANGPIN%
 echo       RDP=%OPT_RDP% SSH=%OPT_SSH% Telnet=%OPT_TELNET% NoFW=%OPT_NOFW% NoDef=%OPT_NODEF% NoWU=%OPT_NOWU% Space=%OPT_SPACE% Compact=%OPT_COMPACT% Clean=%OPT_CLEAN%
-echo       Telemetry=%OPT_TELEMETRY% Search=%OPT_SEARCH% NoOneDrive=%OPT_ONEDRIVE% NoAppX=%OPT_APPX% zh-CN=%OPT_ZH% zh-Feat=%OPT_ZH_FEAT%
+echo       Telemetry=%OPT_TELEMETRY% UWF=%OPT_UWF% Search=%OPT_SEARCH% NoOneDrive=%OPT_ONEDRIVE% NoAppX=%OPT_APPX% zh-CN=%OPT_ZH% zh-Feat=%OPT_ZH_FEAT%
 
 echo.
 echo [1/12] Base system
@@ -348,7 +403,7 @@ reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v SecurityHealt
 taskkill /f /im SecurityHealthSystray.exe >nul 2>&1
 
 :step11
-echo [11/12] Space (%OPT_SPACE%) + Telemetry/FOD (%OPT_TELEMETRY%) + OneDrive (%OPT_ONEDRIVE%) + AppX (%OPT_APPX%)
+echo [11/12] Space (%OPT_SPACE%) + Telemetry/FOD (%OPT_TELEMETRY%) + OneDrive (%OPT_ONEDRIVE%) + AppX (%OPT_APPX%) + UWF (%OPT_UWF%)
 if /i not "%OPT_SPACE%"=="Y" goto step11_tel
 dism /online /set-reservedstoragestate /state:disabled >nul 2>&1
 powershell -NoProfile -Command "Disable-ComputerRestore -Drive 'C:\'" >nul 2>&1
@@ -405,15 +460,55 @@ if exist "%SystemRoot%\System32\OneDriveSetup.exe" "%SystemRoot%\System32\OneDri
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\OneDrive" /v DisableFileSyncNGSC /t REG_DWORD /d 1 /f >nul
 
 :step11_appx
-if /i not "%OPT_APPX%"=="Y" goto step11_cleanup
+if /i not "%OPT_APPX%"=="Y" goto step11_uwf
 powershell -NoProfile -Command "$re='^(Microsoft\.(BingNews|BingWeather|BingSearch|GetHelp|Getstarted|MicrosoftOfficeHub|MicrosoftSolitaireCollection|People|Todos|WindowsFeedbackHub|XboxApp|XboxGamingOverlay|XboxIdentityProvider|XboxSpeechToTextOverlay|Xbox\.TCUI|YourPhone|ZuneMusic|ZuneVideo|549981C3F5F10|OutlookForWindows)|Clipchamp\.Clipchamp|MicrosoftCorporationII\.QuickAssist|MicrosoftTeams|MSTeams)$'; Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -match $re} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null; Get-AppxPackage -AllUsers | Where-Object {$_.Name -match $re} | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Out-Null" >nul 2>&1
 
-:step11_cleanup
-if /i "%OPT_SPACE%"=="Y" (
-  echo   Cleaning up WinSxS component store...
-  dism /online /cleanup-image /startcomponentcleanup /resetbase
+:step11_uwf
+set "UWF_P2=0"
+if /i "%OPT_UWF%"=="Y" if "%UWF_INSTALLED%"=="1" set "UWF_P2=1"
+if "%UWF_P2%"=="0" (
+  if /i "%OPT_SPACE%"=="Y" (
+    echo   Cleaning up WinSxS component store...
+    dism /online /cleanup-image /startcomponentcleanup /resetbase
+  )
+  if /i "%OPT_COMPACT%"=="Y" compact /compactos:always
 )
-if /i "%OPT_COMPACT%"=="Y" compact /compactos:always
+if /i not "%OPT_UWF%"=="Y" goto wu_off
+if "%UWF_INSTALLED%"=="0" (
+  echo   UWF Phase 1: installing UWF feature; reboot and re-run setup.cmd
+  dism /online /enable-feature /featurename:Client-UnifiedWriteFilter /all /norestart >nul
+  if not "!errorlevel!"=="0" if not "!errorlevel!"=="3010" echo   [WARN] UWF feature unavailable on this Windows edition ^(requires Enterprise/IoT/LTSC^).
+  goto wu_off
+)
+set "OV_SIZE=2048"
+for /f "delims=" %%m in ('powershell -NoProfile -Command "$mb=[int][math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1MB); $ov=[int][math]::Floor($mb/2/512)*512; if($ov -lt 1024){$ov=1024}; if($ov -gt 16384){$ov=16384}; $ov" 2^>nul') do set "OV_SIZE=%%m"
+set "OV_IN="
+if defined UWF_OVERLAY_MB (
+  set "OV_IN=%UWF_OVERLAY_MB: =%"
+) else if "%SKIP_ASK%"=="0" (
+  if "%IS_ZH%"=="1" (
+    set /p "OV_IN=  UWF 内存缓存大小 MB [回车 = 自动 %OV_SIZE%]: "
+  ) else (
+    set /p "OV_IN=  UWF Overlay size in MB [Enter = auto %OV_SIZE%]: "
+  )
+  if defined OV_IN set "OV_IN=!OV_IN: =!"
+)
+if defined OV_IN (
+  set "OV_BAD="
+  for /f "delims=0123456789" %%x in ("!OV_IN!") do set "OV_BAD=1"
+  if not defined OV_BAD if !OV_IN! GEQ 512 set "OV_SIZE=!OV_IN!"
+)
+set /a "OV_WARN=OV_SIZE*80/100, OV_CRIT=OV_SIZE*90/100"
+uwfmgr overlay set-size %OV_SIZE%
+uwfmgr overlay set-warningthreshold %OV_WARN%
+uwfmgr overlay set-criticalthreshold %OV_CRIT%
+uwfmgr volume protect C:
+uwfmgr filter enable
+if "%UWF_STATE%"=="on" (
+  echo   UWF config updated ^(Overlay: %OV_SIZE%MB, warn=%OV_WARN%MB, crit=%OV_CRIT%MB^). Takes effect on next reboot.
+) else (
+  echo   UWF Phase 2 ready ^(Overlay: %OV_SIZE%MB, warn=%OV_WARN%MB, crit=%OV_CRIT%MB^). Reboot to activate.
+)
 
 :wu_off
 echo [12/12] Windows Update off (%OPT_NOWU%) + clean temp (%OPT_CLEAN%)
@@ -453,9 +548,12 @@ if "%DEFER_THT%"=="1" (
   )
 )
 echo.
-if "%IS_VM%"=="1" (
+set "DONE_UWF_P1=0"
+if /i "%OPT_UWF%"=="Y" if "%UWF_INSTALLED%"=="0" set "DONE_UWF_P1=1"
+if "%DONE_UWF_P1%"=="1" (
+  if "%IS_ZH%"=="1" (echo 下一步：请先重启，再重新运行 setup.cmd 完成 UWF 第二阶段启用。) else (echo Next: Reboot first, then re-run setup.cmd to finish UWF Phase 2.)
+) else if "%IS_VM%"=="1" (
   if "%IS_ZH%"=="1" (echo 提示：重启确认无误并关机后，回到 macOS 运行 ./build.sh 收尾（弹出安装介质并创建基线快照）。) else (echo Next: After rebooting to verify and shutting down, run ./build.sh on macOS to finalize.)
-)
 )
 if /i "%AUTO%"=="/y" (
   if "%IS_ZH%"=="1" (echo 完成。请手动重启以应用全部更改。) else (echo Done. Please reboot manually to apply all changes.)
@@ -473,7 +571,7 @@ for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%~1") do (
   set "k=%%a" & set "v=%%~b"
   set "k=!k: =!"
   for %%n in (WIN_USER) do if /i "!k!"=="%%n" if defined v set "%%n=!v!"
-  for %%n in (WIN_PASS WIN_NAME WIN_CORP WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST) do if /i "!k!"=="%%n" set "%%n=!v!"
+  for %%n in (WIN_PASS WIN_NAME WIN_CORP WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB) do if /i "!k!"=="%%n" set "%%n=!v!"
   if /i "!k:~0,4!"=="OPT_" if defined v (
     set "v=!v: =!"
     if "!v!"=="1" set "v=Y"

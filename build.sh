@@ -323,6 +323,204 @@ detect_arch() {
 }
 
 # 按宿主机硬件自适应 CPU（逻辑核 1/2 向上取偶，[2..8]）与内存（总内存 1/3 对齐 2GB，[4096..16384]）
+calc_vm_resources() {
+  local cpus_override="${1:-}" mem_override="${2:-}" host_cpus host_mem_mb
+  host_cpus=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
+  host_mem_mb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 17179869184) / 1048576 ))
+  if [[ -n "$cpus_override" ]]; then
+    VM_CPUS="$cpus_override"
+  else
+    VM_CPUS=$(( ((host_cpus / 2 + 1) / 2) * 2 ))
+    (( VM_CPUS < 2 )) && VM_CPUS=2
+    (( VM_CPUS > 8 )) && VM_CPUS=8
+  fi
+  if [[ -n "$mem_override" ]]; then
+    VM_MEM_MB="$mem_override"
+  else
+    VM_MEM_MB=$(( ((host_mem_mb / 3 + 1024) / 2048) * 2048 ))
+    (( VM_MEM_MB < 4096 )) && VM_MEM_MB=4096
+    (( VM_MEM_MB > 16384 )) && VM_MEM_MB=16384
+  fi
+  return 0
+}
+
+confirm_vm_config() {
+  local plat="$1" ans inp pass_txt ssh_txt mem_gb=$(( VM_MEM_MB / 1024 ))
+  [[ ! -t 0 ]] && return 0
+  pass_txt="${WIN_PASS:-$(T "<空>" "<empty>")}"
+  if [[ "$plat" == "thufur" ]]; then
+    ssh_txt="${CUR_SSH_PORT:-$(T "关闭" "off")}"
+    printf '%s\n' "$(T "即将创建 Thufur 虚拟机：$(basename "$CUR_VM_DIR")（主机名 ${CUR_HOST}，账号 ${WIN_USER}，${VM_CPUS} vCPU / ${mem_gb} GB / ${CUR_DISK_GB} GB / SSH ${ssh_txt}）" "Creating Thufur VM: $(basename "$CUR_VM_DIR") (host ${CUR_HOST}, user ${WIN_USER}, ${VM_CPUS} vCPU / ${mem_gb} GB / ${CUR_DISK_GB} GB / SSH ${ssh_txt})")"
+  else
+    printf '%s\n' "$(T "即将创建 VMware 虚拟机：$(basename "$CUR_VM_DIR")（主机名 ${CUR_HOST}，账号 ${WIN_USER}，${VM_CPUS} vCPU / ${mem_gb} GB / ${CUR_DISK_GB} GB）" "Creating VMware VM: $(basename "$CUR_VM_DIR") (host ${CUR_HOST}, user ${WIN_USER}, ${VM_CPUS} vCPU / ${mem_gb} GB / ${CUR_DISK_GB} GB)")"
+  fi
+  read -r -p "$(T "按回车使用默认配置，输入 e 逐项自定义，输入 n 取消 [Y/e/n]: " "Press Enter for defaults, e to customize, n to cancel [Y/e/n]: ")" ans || return 1
+  case "${ans:-Y}" in
+    [Yy]*)
+      read -r -p "$(T "  登录密码（回车保持 ${pass_txt}）: " "  Login password (Enter to keep ${pass_txt}): ")" inp || return 1
+      [[ -n "$inp" ]] && export WIN_PASS="$inp"
+      return 0
+      ;;
+    [Nn]*) printf '%s\n' "$(T "已取消创建。" "Cancelled.")"; return 1 ;;
+    [Ee]*)
+      read -r -p "$(T "  主机名 / 虚拟机名（同步作为目录名与系统计算机名）[${CUR_HOST}]: " "  Hostname / VM name (bundle & computer name) [${CUR_HOST}]: ")" inp || return 1
+      if [[ -n "$inp" ]]; then
+        CUR_HOST="$inp"
+        if [[ -z "${VM_DIR:-}" ]]; then
+          [[ "$plat" == "thufur" ]] && CUR_VM_DIR="$WORK_DIR/${CUR_HOST}.thufur" || CUR_VM_DIR="$WORK_DIR/${CUR_HOST}.vmwarevm"
+        fi
+      fi
+      read -r -p "$(T "  管理员用户名（本机登录与 SSH 账号）[${WIN_USER}]: " "  Admin username (local & SSH login) [${WIN_USER}]: ")" inp || return 1
+      [[ -n "$inp" ]] && export WIN_USER="$inp"
+      read -r -p "$(T "  登录密码（用于 RDP/SMB/SSH，不建议留空）[${WIN_PASS}]: " "  Login password (required for RDP/SMB/SSH) [${WIN_PASS}]: ")" inp || return 1
+      [[ -n "$inp" ]] && export WIN_PASS="$inp"
+      read -r -p "$(T "  显示名 / 注册所有者（登录界面与 winver，留空跳过）[${WIN_NAME:-}]: " "  Display name / Registered owner (leave blank to skip) [${WIN_NAME:-}]: ")" inp || return 1
+      [[ -n "$inp" ]] && export WIN_NAME="$inp"
+      read -r -p "$(T "  组织名（winver 注册组织，留空跳过）[${WIN_CORP:-}]: " "  Organization (RegisteredOrganization, leave blank to skip) [${WIN_CORP:-}]: ")" inp || return 1
+      [[ -n "$inp" ]] && export WIN_CORP="$inp"
+      read -r -p "$(T "  CPU 核数（分配给虚拟机的逻辑核心）[${VM_CPUS}]: " "  vCPUs (virtual CPU cores) [${VM_CPUS}]: ")" inp || return 1
+      [[ "$inp" =~ ^[0-9]+$ ]] && (( inp >= 1 )) && VM_CPUS="$inp"
+      read -r -p "$(T "  内存 GB（分配给虚拟机的内存）[${mem_gb}]: " "  Memory GB (RAM allocated to VM) [${mem_gb}]: ")" inp || return 1
+      [[ "$inp" =~ ^[0-9]+$ ]] && (( inp >= 1 )) && VM_MEM_MB=$(( inp * 1024 ))
+      read -r -p "$(T "  磁盘容量 GB（系统盘上限，按需动态占用）[${CUR_DISK_GB}]: " "  Disk size GB (thin-provisioned max) [${CUR_DISK_GB}]: ")" inp || return 1
+      [[ "$inp" =~ ^[0-9]+$ ]] && (( inp >= 16 )) && CUR_DISK_GB="$inp"
+      if [[ "$plat" == "thufur" ]]; then
+        read -r -p "$(T "  SSH 宿主机端口（映射至客户机 22，填 0 关闭）[${CUR_SSH_PORT:-0}]: " "  SSH host port (forwards to guest 22, 0=off) [${CUR_SSH_PORT:-0}]: ")" inp || return 1
+        if [[ "$inp" == "0" ]]; then CUR_SSH_PORT=""; elif [[ "$inp" =~ ^[0-9]+$ ]]; then CUR_SSH_PORT="$inp"; fi
+      fi
+      return 0
+      ;;
+    *) printf '%s %s\n' "$(T "无效选择：" "Invalid choice:")" "$ans" >&2; return 1 ;;
+  esac
+}
+
+# 渲染公共部署目录（setup.env、autounattend.xml、setup.cmd、install.cmd、setup.reg、prepare.cmd、authorized_keys）
+render_stage() {
+  local platform="$1" host_name="$2" arch="$3" img_name="${4:-}" src_iso="${5:-}"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE"
+
+  # 写入合并后的有效 setup.env（含核心变量及所有已设置的 OPT_* 开关）
+  {
+    printf 'WIN_HOST=%s\r\n' "$host_name"
+    local v
+    for v in "${_SETUP_VARS[@]}"; do
+      [[ "$v" == "WIN_HOST" ]] && continue
+      [[ "${!v+x}" == "x" ]] && printf '%s=%s\r\n' "$v" "${!v}"
+    done
+    while IFS= read -r v; do
+      [[ -n "$v" ]] && printf '%s=%s\r\n' "$v" "${!v}"
+    done < <(compgen -e OPT_ | sort || true)
+  } > "$STAGE/setup.env"
+
+  STAGE="$STAGE" TARGET_PLATFORM="$platform" TARGET_HOST="$host_name" TARGET_ARCH="$arch" TARGET_IMAGE_NAME="$img_name" TARGET_ISO="$src_iso" python3 - << 'PY'
+import os, re, subprocess
+from xml.sax.saxutils import escape
+
+stage = os.environ['STAGE']
+arch = os.environ['TARGET_ARCH']
+iso_path = os.environ.get('TARGET_ISO', '')
+lang = ''
+if iso_path and os.path.isfile(iso_path):
+    r = subprocess.run(['bsdtar', '-xOf', iso_path, '*[sS][oO][uU][rR][cC][eE][sS]/[lL][aA][nN][gG].[iI][nN][iI]'], capture_output=True, text=True)
+    m = re.search(r'(?m)^\s*([a-zA-Z]{2,3}-[a-zA-Z0-9-]+)\s*=\s*3\b', r.stdout)
+    if m:
+        lang = m.group(1)
+if not lang:
+    b = os.path.basename(iso_path).lower()
+    lang = 'zh-CN' if ('zh-cn' in b or 'zh_cn' in b or 'chinese_simplified' in b) else ('zh-TW' if ('zh-tw' in b or 'zh_tw' in b or 'chinese_traditional' in b) else 'en-US')
+with open('unattend.xml', 'r', encoding='utf-8') as f:
+    u = f.read()
+
+def intl_comp(name, extra=''):
+    return (
+        f'    <component name="{name}" processorArchitecture="{arch}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">\n'
+        f'{extra}'
+        f'      <InputLocale>{lang}</InputLocale>\n'
+        f'      <SystemLocale>{lang}</SystemLocale>\n'
+        f'      <UILanguage>{lang}</UILanguage>\n'
+        f'      <UserLocale>{lang}</UserLocale>\n'
+        '    </component>'
+    )
+
+for pass_name, comp, extra in (
+    ('windowsPE', 'Microsoft-Windows-International-Core-WinPE', f'      <SetupUILanguage><UILanguage>{lang}</UILanguage></SetupUILanguage>\n'),
+    ('oobeSystem', 'Microsoft-Windows-International-Core', ''),
+):
+    anchor = f'  <settings pass="{pass_name}">'
+    assert anchor in u, f'missing {anchor}'
+    u = u.replace(anchor, f'{anchor}\n{intl_comp(comp, extra)}', 1)
+
+if os.environ['TARGET_PLATFORM'] == 'thufur':
+    spec_end = '      </RunSynchronous>\n    </component>\n  </settings>\n  <settings pass="oobeSystem">'
+    assert spec_end in u, 'missing specialize RunSynchronous end anchor'
+    u = u.replace(
+        spec_end,
+        '        <RunSynchronousCommand wcm:action="add"><Order>6</Order><Path>bcdedit /set testsigning on</Path></RunSynchronousCommand>\n' + spec_end,
+        1,
+    )
+
+img_name = os.environ.get('TARGET_IMAGE_NAME', '')
+img_from = (
+    f'          <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/NAME</Key>'
+    f'<Value>{escape(img_name)}</Value></MetaData></InstallFrom>\n'
+    if img_name else ''
+)
+win_key = os.environ.get('WIN_KEY', '').strip()
+iot_key = 'KBN8V-HFGQ4-MGXVD-347P6-PDQGT'
+if win_key.lower() == 'auto':
+    pe_key = iot_key if 'iot' in img_name.lower() else ''
+elif win_key and not (win_key.upper() == iot_key and 'iot' not in img_name.lower()):
+    pe_key = win_key
+else:
+    pe_key = ''
+product_key = (
+    f'        <ProductKey><Key>{escape(pe_key)}</Key><WillShowUI>OnError</WillShowUI></ProductKey>\n'
+    if pe_key else ''
+)
+xml_reps = {
+    '        __PRODUCT_KEY__\n': product_key,
+    '__INSTALL_FROM__': img_from,
+    '__ARCH__': arch,
+    '__DISK__': '0',
+    '__HOST__': escape(os.environ['TARGET_HOST']),
+    '__USER__': escape(os.environ.get('WIN_USER', 'admin')),
+    '__FULLNAME__': escape(os.environ.get('WIN_NAME', '')),
+    '__ORG__': escape(os.environ.get('WIN_CORP', '')),
+    '__PASS__': escape(os.environ.get('WIN_PASS', '12345678')),
+}
+for k, v in xml_reps.items():
+    u = u.replace(k, v)
+with open(f'{stage}/autounattend.xml', 'wb') as f:
+    f.write(u.encode('utf-8'))
+PY
+
+  cp setup.cmd install.cmd setup.reg prepare.cmd "$STAGE/"
+  xmllint --noout "$STAGE/autounattend.xml"
+
+  if [[ -n "${SSH_KEYS:-}" ]]; then
+    : > "$STAGE/authorized_keys"
+    local kp
+    for kp in $SSH_KEYS; do
+      kp="${kp/#\~/$HOME}"
+      [[ -f "$kp" ]] && awk 'NF' "$kp" >> "$STAGE/authorized_keys"
+    done
+    [[ ! -s "$STAGE/authorized_keys" ]] && rm -f "$STAGE/authorized_keys"
+  fi
+  return 0
+}
+
+extract_iso() {
+  local iso_path="$1" dest_dir="$2" dev
+  hdiutil detach -force "$TOOLS_MNT" >/dev/null 2>&1 || true
+  rm -rf "$TOOLS_MNT"
+  mkdir -p "$TOOLS_MNT" "$dest_dir"
+  dev=$(hdiutil attach "$iso_path" -nobrowse -readonly -mountpoint "$TOOLS_MNT" 2>/dev/null | awk 'NR==1{print $1}')
+  cp -RX "$TOOLS_MNT"/* "$dest_dir/"
+  hdiutil detach -force "${dev:-$TOOLS_MNT}" >/dev/null 2>&1 || true
+  chmod -R u+w "$dest_dir"
+}
+
 
 print_usage() { printf "%s\n" "Usage: $0 [--fetch] [options]"; }
 if (( DO_FETCH == 1 )); then fetch_win_iso "${ARCH:-arm64}"; exit 0; fi

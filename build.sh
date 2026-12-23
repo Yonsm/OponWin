@@ -145,6 +145,71 @@ probe_win_iso() {
   echo "${res:-unknown}"
 }
 
+download_file() {
+  local url="$1" dest="$2"
+  mkdir -p "$(dirname "$dest")"
+  if command -v aria2c >/dev/null 2>&1; then
+    aria2c -c -x 8 -s 8 -k 1M --file-allocation=none --max-tries=5 --retry-wait=2 \
+      -d "$(dirname "$dest")" -o "$(basename "$dest")" "$url"
+  else
+    curl -fL -C - --retry 5 --retry-delay 2 --progress-bar -o "$dest" "$url"
+  fi
+}
+
+known_iso_sha256() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    zh-cn_windows_11_enterprise_ltsc_2024_x64_dvd_cff9cd2d.iso)
+      echo "2cb21649590c8cf770cd93556596dff4fd800f24d267a9be9d9ce0ee9e03f5ac" ;;
+    en-us_windows_11_iot_enterprise_ltsc_2024_arm64_dvd_ec517836.iso)
+      echo "f8f068cdc90c894a55d8c8530db7c193234ba57bb11d33b71383839ac41246b4" ;;
+  esac
+}
+
+fetch_win_iso() {
+  local url="$1" clean fname dest expected dl_tool arch host_arch="amd64"
+  case "$(uname -m)" in arm64|aarch64) host_arch="arm64" ;; esac
+  clean="${url%%\?*}"
+  clean="${clean%%#*}"
+  fname=$(basename "$clean")
+  case "$(printf '%s' "$fname" | tr '[:upper:]' '[:lower:]')" in
+    *.iso) ;;
+    *) fname="windows-${host_arch}.iso" ;;
+  esac
+  dest="$WORK_DIR/$fname"
+  expected=$(known_iso_sha256 "$fname")
+
+  if [[ -f "$dest" ]] && arch=$(probe_win_iso "$dest"); then
+    if [[ -z "$expected" ]] || (cd "$WORK_DIR" && printf '%s  %s\n' "$expected" "$fname" | shasum -a 256 -c - >/dev/null 2>&1); then
+      printf '%s %s [%s]\n' "$(T "本地已有有效 ISO，跳过下载：" "Valid local ISO exists, skipping download:")" "$fname" "$arch" >&2
+      PICKED_ISO="$dest"; PICKED_ARCH="$arch"
+      CUR_ISO="$dest"; CUR_ARCH="$arch"
+      return 0
+    fi
+  fi
+
+  if [[ ! -t 0 ]]; then
+    printf '%s %s\n' "$(T "非交互模式不自动下载 ISO，请交互运行确认或提前下载到：" "Non-interactive mode will not download ISO without confirmation; download manually to:")" "$dest" >&2
+    return 1
+  fi
+  command -v aria2c >/dev/null 2>&1 && dl_tool="aria2c" || dl_tool="curl"
+  if ! ask_yn "$(T "是否使用 ${dl_tool} 下载 ISO 到 ${dest}？（来源：${url}）" "Download ISO via ${dl_tool} to ${dest}? (URL: ${url})")" Y; then
+    printf '%s\n' "$(T "已取消下载 ISO。" "ISO download cancelled.")" >&2
+    return 1
+  fi
+  download_file "$url" "$dest"
+  if [[ -n "$expected" ]]; then
+    printf '%s\n' "$(T "正在校验 SHA-256..." "Verifying SHA-256...")" >&2
+    (cd "$WORK_DIR" && printf '%s  %s\n' "$expected" "$fname" | shasum -a 256 -c -) >&2
+  fi
+  arch=$(probe_win_iso "$dest") || {
+    printf '%s %s\n' "$(T "下载的文件不是有效的原版 Windows ISO（缺少 sources/install.*）：" "Downloaded file is not a valid Windows ISO (missing sources/install.*):")" "$dest" >&2
+    return 1
+  }
+  PICKED_ISO="$dest"; PICKED_ARCH="$arch"
+  CUR_ISO="$dest"; CUR_ARCH="$arch"
+}
+
+# 在当前 shell 选中原版 ISO（写入 CUR_ISO / CUR_ARCH 并缓存 PICKED_ISO / PICKED_ARCH）
 pick_src_iso() {
   local override="${1:-}"
   CUR_ISO=""; CUR_ARCH=""
@@ -259,5 +324,6 @@ detect_arch() {
 
 # 按宿主机硬件自适应 CPU（逻辑核 1/2 向上取偶，[2..8]）与内存（总内存 1/3 对齐 2GB，[4096..16384]）
 
-print_usage() { printf "%s\n" "Usage: $0 [options]"; }
+print_usage() { printf "%s\n" "Usage: $0 [--fetch] [options]"; }
+if (( DO_FETCH == 1 )); then fetch_win_iso "${ARCH:-arm64}"; exit 0; fi
 print_usage

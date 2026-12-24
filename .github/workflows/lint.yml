@@ -1,0 +1,52 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bash syntax check
+        run: bash -n build.sh
+      - name: ShellCheck
+        run: shellcheck -S warning build.sh
+      - name: Validate files, CMD encodings, XML, and placeholders
+        run: |
+          python3 - << 'PY'
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+
+          key_files = (
+              '.gitignore',
+              'README.md',
+              'build.sh',
+              'install.cmd',
+              'prepare.cmd',
+              'setup.cmd',
+              'setup.reg',
+              'unattend.xml',
+          )
+          for name in key_files:
+              assert os.path.isfile(name) and os.path.getsize(name) > 0, f'{name}: missing or empty'
+
+          for name in ('install.cmd', 'setup.cmd', 'prepare.cmd'):
+              data = open(name, 'rb').read()
+              assert not data.startswith(b'\xef\xbb\xbf'), f'{name}: unexpected UTF-8 BOM'
+              data.decode('utf-8')
+              bare_lf = re.findall(rb'(?<!\r)\n', data)
+              assert not bare_lf, f'{name}: found {len(bare_lf)} bare LF line endings'
+
+          xml_raw = open('unattend.xml', 'r', encoding='utf-8').read()
+          xml_placeholders = set(re.findall(r'__[A-Z0-9_]+__', xml_raw))
+          build_text = open('build.sh', 'r', encoding='utf-8').read()
+          missing_in_build = sorted(p for p in xml_placeholders if p not in build_text)
+          assert not missing_in_build, f'placeholders missing in build.sh: {missing_in_build}'
+
+          ET.fromstring(re.sub(r'__[A-Z0-9_]+__', '', xml_raw))
+          print(f'All checks passed ({len(key_files)} key files, {len(xml_placeholders)} placeholders)')
+          PY

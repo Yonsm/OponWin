@@ -1369,7 +1369,124 @@ thufur_has_media() {
   ls "$THUFUR_VM_DIR/Images"/*.iso "$THUFUR_VM_DIR/Removable/Setup.img" >/dev/null 2>&1
 }
 
+pick_target() {
+  local has_t=0 has_w=0 def=1 pick
+  find_first -d "/Applications/Thufur.app" "$HOME/Applications/Thufur.app" >/dev/null 2>&1 && has_t=1
+  find_first -d "/Applications/VMware Fusion.app" "$HOME/Applications/VMware Fusion.app" "$HOME/Applications/VMWare.app" >/dev/null 2>&1 && has_w=1
+  if (( has_t == 1 && has_w == 0 )); then echo "thufur"; return 0; fi
+  if (( has_w == 1 && has_t == 0 )); then echo "vmware"; return 0; fi
+  if (( has_t == 0 && has_w == 0 )); then
+    printf '%s\n' "$(T "未检测到 Thufur 或 VMware Fusion（物理机标准安装无需 build.sh，直接使用 install.cmd / setup.cmd）。" "Neither Thufur nor VMware Fusion was found (physical PCs need no build.sh—use install.cmd / setup.cmd).")" >&2
+    printf '%s\n' "$(T "请先安装虚拟机软件，或显式运行 $0 thufur / $0 vmware 仅离线生成引导盘。" "Install a VM app first, or run '$0 thufur' / '$0 vmware' explicitly to build setup media offline.")" >&2
+    return 1
+  fi
+  if [[ ! -t 0 ]]; then
+    printf '%s\n' "$(T "同时检测到 Thufur 与 VMware Fusion，非交互模式请显式指定：$0 thufur 或 $0 vmware" "Both Thufur and VMware Fusion found; in non-interactive mode specify '$0 thufur' or '$0 vmware'.")" >&2
+    return 1
+  fi
+  if [[ -n "${VMWARE_VM_DIR:-}" && -f "$VMWARE_VM_DIR/Win.vmx" ]] && [[ -z "${THUFUR_VM_DIR:-}" || ! -f "$THUFUR_VM_DIR/config.toml" ]]; then
+    def=2
+  fi
+  read -r -p "$(T "请选择虚拟机平台：[1] Thufur ($(basename "$THUFUR_VM_DIR"))  [2] VMware Fusion ($(basename "$VMWARE_VM_DIR")) [默认 ${def}]: " "Select VM platform: [1] Thufur ($(basename "$THUFUR_VM_DIR"))  [2] VMware Fusion ($(basename "$VMWARE_VM_DIR")) [default ${def}]: ")" pick || return 1
+  case "${pick:-$def}" in
+    1) echo "thufur" ;;
+    2) echo "vmware" ;;
+    *) printf '%s %s\n' "$(T "无效选择：" "Invalid choice:")" "$pick" >&2; return 1 ;;
+  esac
+}
 
-print_usage() { printf "%s\n" "Usage: $0 [--fetch] [options]"; }
-if (( DO_FETCH == 1 )); then fetch_win_iso "${ARCH:-arm64}"; exit 0; fi
-print_usage
+pick_existing_vm() {
+  local action="$1" has_w=0 has_t=0 pick
+  [[ -n "${VMWARE_VM_DIR:-}" && -f "$VMWARE_VM_DIR/Win.vmx" ]] && has_w=1
+  [[ -n "${THUFUR_VM_DIR:-}" && -f "$THUFUR_VM_DIR/config.toml" ]] && has_t=1
+  if (( has_w == 0 && has_t == 0 )); then
+    printf '%s\n' "$(T "当前目录未找到已有虚拟机。" "No existing VM found in current directory.")" >&2
+    return 1
+  elif (( has_w == 1 && has_t == 1 )); then
+    if [[ ! -t 0 ]]; then
+      printf '%s\n' "$(T "检测到多个虚拟机，非交互模式请显式指定：$0 ${action} thufur 或 $0 ${action} vmware" "Multiple VMs found; in non-interactive mode specify '$0 ${action} thufur' or '$0 ${action} vmware'.")" >&2
+      return 1
+    fi
+    read -r -p "$(T "检测到多个虚拟机，本次操作哪个？ [1] Thufur ($(basename "$THUFUR_VM_DIR"))  [2] VMware Fusion ($(basename "$VMWARE_VM_DIR")) [默认 1]: " "Multiple VMs found. Target which? [1] Thufur ($(basename "$THUFUR_VM_DIR"))  [2] VMware Fusion ($(basename "$VMWARE_VM_DIR")) [default 1]: ")" pick || return 1
+    case "${pick:-1}" in
+      1) echo "thufur" ;;
+      2) echo "vmware" ;;
+      *) printf '%s %s\n' "$(T "无效选择：" "Invalid choice:")" "$pick" >&2; return 1 ;;
+    esac
+  elif (( has_t == 1 )); then
+    echo "thufur"
+  else
+    echo "vmware"
+  fi
+}
+
+run_vm_action() {
+  local action="$1" arg2="${2:-}" arg3="${3:-}" plat="" extra=""
+  case "$arg2" in
+    ""|auto) plat=$(pick_existing_vm "$action") || return 1; extra="$arg3" ;;
+    thufur) plat="thufur"; extra="$arg3" ;;
+    vmware) plat="vmware"; extra="$arg3" ;;
+    *)
+      if [[ "$action" == "finish" ]]; then
+        echo "Usage: $0 finish [thufur|vmware]" >&2; return 1
+      fi
+      plat=$(pick_existing_vm "$action") || return 1
+      extra="$arg2"
+      ;;
+  esac
+  "${action}_${plat}" "$extra"
+}
+
+pick_action() {
+  local vm_names="" pick
+  [[ -n "${THUFUR_VM_DIR:-}" && -f "$THUFUR_VM_DIR/config.toml" ]] && vm_names="$(basename "$THUFUR_VM_DIR")"
+  if [[ -n "${VMWARE_VM_DIR:-}" && -f "$VMWARE_VM_DIR/Win.vmx" ]]; then
+    vm_names="${vm_names:+${vm_names} / }$(basename "$VMWARE_VM_DIR")"
+  fi
+  if [[ -z "$vm_names" ]] || [[ ! -t 0 ]]; then pick_target; return; fi
+  if thufur_has_media || vmware_has_media; then
+    read -r -p "$(T "检测到虚拟机 ${vm_names}（仍挂载安装介质）：[1] 收尾（清理/关机/弹出/快照）  [2] 构建 / 刷新引导盘 [默认 1]: " "Detected VM ${vm_names} (install media attached): [1] Finish (clean/eject/snapshot)  [2] Build / refresh setup media [default 1]: ")" pick || return 1
+    case "${pick:-1}" in
+      1) echo "finish" ;;
+      2) pick_target ;;
+      *) printf '%s %s\n' "$(T "无效选择：" "Invalid choice:")" "$pick" >&2; return 1 ;;
+    esac
+  else
+    read -r -p "$(T "检测到虚拟机 ${vm_names}（已弹出安装介质）：[1] 创建快照  [2] 还原快照  [3] 构建 / 刷新引导盘 [默认 1]: " "Detected VM ${vm_names} (already finalized): [1] Snapshot  [2] Restore snapshot  [3] Build / refresh setup media [default 1]: ")" pick || return 1
+    case "${pick:-1}" in
+      1) echo "snapshot" ;;
+      2) echo "restore" ;;
+      3) pick_target ;;
+      *) printf '%s %s\n' "$(T "无效选择：" "Invalid choice:")" "$pick" >&2; return 1 ;;
+    esac
+  fi
+}
+
+print_usage() {
+  cat <<EOF
+$(T "用法: $0 [thufur|vmware|finish|snapshot|restore|ssh]（仅用于 macOS 虚拟机；物理机直接使用 install.cmd / setup.cmd）" "Usage: $0 [thufur|vmware|finish|snapshot|restore|ssh] (macOS VMs only; physical PCs use install.cmd / setup.cmd)")
+  $(T "(无参数)                         自动检测平台与状态（构建 / 收尾 / 快照 / 还原）" "(no args)                        Auto-detect platform and VM state (build / finish / snapshot / restore)")
+  thufur | vmware                  $(T "构建或刷新对应平台的虚拟机与引导盘" "Build or refresh setup media and VM bundle")
+  finish [thufur|vmware]           $(T "装完收尾：清理、关机、弹出安装介质并创建基线快照" "Finalize after install: clean, shut down, eject media and snapshot")
+  $(T "snapshot [thufur|vmware] [名称]  为已关机虚拟机创建快照（Thufur 无 CLI 时自动 APFS 零拷贝或整包备份）" "snapshot [thufur|vmware] [name]  Snapshot a stopped VM (APFS zero-copy clone or full copy without Thufur CLI)")
+  $(T "restore [thufur|vmware] [名称]   将已关机虚拟机还原到指定快照（保留原快照，可反复回滚）" "restore [thufur|vmware] [name]   Restore a stopped VM from a snapshot (keeps snapshot intact)")
+  ssh [命令...]                    $(T "免记端口直接 SSH 连接 Thufur 虚拟机" "SSH directly into Thufur VM using its configured port")
+  -h | --help                      $(T "显示本帮助信息" "Show this help message")
+EOF
+}
+
+for _arg in "$@"; do
+  case "$_arg" in -h|--help) print_usage; exit 0 ;; esac
+done
+
+TARGET="${1:-}"
+[[ -z "$TARGET" ]] && TARGET=$(pick_action)
+case "$TARGET" in
+  vmware) build_vmware ;;
+  thufur) build_thufur ;;
+  finish) run_vm_action finish "${2:-}" "${3:-}" ;;
+  snapshot) run_vm_action snapshot "${2:-}" "${3:-}" ;;
+  restore) run_vm_action restore "${2:-}" "${3:-}" ;;
+  ssh) shift; ssh_thufur "$@" ;;
+  *) print_usage >&2; exit 1 ;;
+esac

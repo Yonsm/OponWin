@@ -8,7 +8,7 @@
 
 ## 一、虚拟机怎么装（macOS：首选 [Thufur](https://github.com/zhs852/thufur)，兼容 VMware Fusion）
 
-> **强烈推荐 [Thufur](https://github.com/zhs852/thufur)**：轻量开源的 macOS 原生虚拟机，采用纯文本 `config.toml` 与单目录包结构，配合本脚本支持 SSH 直连与 APFS 秒级零拷贝快照。
+> **强烈推荐 [Thufur](https://github.com/zhs852/thufur)**：轻量开源的 macOS 原生虚拟机，采用纯文本 `config.toml` 与单目录包结构，配合本脚本支持 SSH 直连与原生快照。
 
 ### 一）准备原版镜像
 
@@ -111,7 +111,7 @@ setup.cmd         :: 逐项回车确认；全默认免交互加 /y（可附加 /
 ./build.sh ssh [命令...]                   # 免记端口直连 Thufur 虚拟机 SSH
 ```
 
-> **Thufur 快照机制**：有 `thufur` CLI 时走 QCOW2 内部快照；使用 Thufur App 时在 APFS 卷上走 `cp -c -R` 秒级零拷贝克隆（如 `Win-Baseline.thufur`），非 APFS 卷自动回退整包复制，还原采用两段式原子切换且保留原快照。
+> **Thufur 快照机制**：统一使用 Thufur 1.0+ 原生磁盘与配置快照——安装独立 `thufur` CLI 时由脚本直接调用 `thufur snapshot create/restore`；仅安装 macOS `Thufur.app` 时请在应用的快照面板中操作。
 
 **`setup.cmd`**（支持 `/y`、`/zh`、`/en`；默认 `Y`，标 `*` 为默认 `N`，虚拟机下 `OPT_RDP` 默认 `N`）：
 `OPT_AUTOLOGON`（自动登录/静默 UAC/禁锁屏）、`OPT_PWR`（高性能/禁休眠）、`OPT_NOPAGE`（禁页面文件）、`OPT_DESKTOP`（纯蓝桌面/经典图标）、`OPT_TASKPIN`（任务栏固定图标）、`OPT_TASKUI`（任务栏布局/视觉精简）、`OPT_EXPLORER`（资源管理器视图）、`OPT_PINYIN`（微软拼音基础偏好）、`OPT_SHUANGPIN`*（微软拼音双拼）、`OPT_RDP`（远程桌面）、`OPT_GUEST`（静默装 VMware/Thufur Tools）、`OPT_SSH`（OpenSSH 服务）、`OPT_TELNET`（Telnet 客户端）、`OPT_NOFW`（关防火墙）、`OPT_NODEF`（禁 Defender）、`OPT_NOWU`（禁 Windows Update）、`OPT_SPACE`（释放磁盘空间）、`OPT_COMPACT`*（CompactOS 压缩）、`OPT_CLEAN`（清临时目录与 `Windows.old`）、`OPT_TELEMETRY`（禁遥测/后台/FOD）、`OPT_UWF`*（UWF 内存只读还原）、`OPT_SEARCH`（搜索索引，开 UWF 时默认 `N`）、`OPT_ONEDRIVE`（卸载 OneDrive）、`OPT_APPX`（精简消费级 AppX）、`OPT_ZH`（Win11 补装简体中文）、`OPT_ZH_FEAT`*（中文手写/语音/TTS/OCR）。
@@ -129,7 +129,7 @@ setup.cmd         :: 逐项回车确认；全默认免交互加 /y（可附加 /
 
 - **Thufur 桌面右下角「测试模式」水印**：Thufur 驱动签名所需，**切勿执行 `bcdedit /set testsigning off`**，否则会导致驱动失效。
 - **Thufur 画面发糊**：在 Thufur 设置中开启「使用物理分辨率」，再在 Windows「设置 → 系统 → 显示 → 缩放」中调大缩放比例（如 150% / 200%）。
-- **手动收尾**：在 Windows 内正常关机后，于 Thufur 虚拟机设置中移除安装 ISO 与可移动盘（或于 VMware 设置中断开两张 CD/DVD 光盘），再执行 `./build.sh snapshot`（或直接 `cp -c -R Win.thufur Win-Baseline.thufur`）创建基线快照即可。
+- **手动收尾**：在 Windows 内正常关机后，于 Thufur 虚拟机设置中移除安装 ISO 与可移动盘（或于 VMware 设置中断开两张 CD/DVD 光盘），再执行 `./build.sh snapshot`（或在 Thufur 快照面板中）创建基线快照即可。
 
 ### 五）文件清单
 

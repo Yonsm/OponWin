@@ -13,26 +13,36 @@ for %%a in (%*) do (
   if /i "%%~a"=="/zh" set "LANG_OVR=zh"
   if /i "%%~a"=="/en" set "LANG_OVR=en"
 )
-net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process cmd -Verb RunAs -ArgumentList '/c chcp 65001>nul & call \"%~f0\" %*'" & exit /b)
+net session >nul 2>&1 && goto elevated
+set "_ELEV_ENV=%TEMP%\oponwin_elev.env"
+(for %%v in (WIN_USER WIN_HOST WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB WIN_DRIVERS OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_SMB OPT_GUEST OPT_DRIVERS OPT_SSH OPT_TELNET OPT_NOFW OPT_NODEF OPT_NOWU OPT_SPACE OPT_COMPACT OPT_CLEAN OPT_TELEMETRY OPT_UWF OPT_SEARCH OPT_ONEDRIVE OPT_APPX OPT_ZH OPT_ZH_FEAT) do if defined %%v echo %%v=!%%v!) >"%_ELEV_ENV%"
+powershell -NoProfile -Command "Start-Process cmd -Verb RunAs -ArgumentList '/c chcp 65001>nul & call \"%~f0\" %*'"
+exit /b
+:elevated
 
 set "SD=%~dp0"
 if "%SD:~-1%"=="\" set "SD=%SD:~0,-1%"
 
-set "_ALL_ENV_VARS=WIN_USER WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_GUEST OPT_SSH OPT_TELNET OPT_NOFW OPT_NODEF OPT_NOWU OPT_SPACE OPT_COMPACT OPT_CLEAN OPT_TELEMETRY OPT_UWF OPT_SEARCH OPT_ONEDRIVE OPT_APPX OPT_ZH OPT_ZH_FEAT"
+set "_ALL_ENV_VARS=WIN_USER WIN_HOST WIN_NAME WIN_CORP WIN_PASS WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB WIN_DRIVERS OPT_AUTOLOGON OPT_PWR OPT_NOPAGE OPT_DESKTOP OPT_TASKPIN OPT_TASKUI OPT_EXPLORER OPT_PINYIN OPT_SHUANGPIN OPT_RDP OPT_SMB OPT_GUEST OPT_DRIVERS OPT_SSH OPT_TELNET OPT_NOFW OPT_NODEF OPT_NOWU OPT_SPACE OPT_COMPACT OPT_CLEAN OPT_TELEMETRY OPT_UWF OPT_SEARCH OPT_ONEDRIVE OPT_APPX OPT_ZH OPT_ZH_FEAT"
 for %%v in (%_ALL_ENV_VARS%) do if defined %%v set "_ENV_%%v=!%%v!"
 set "WIN_USER=admin"
+set "WIN_HOST="
 set "WIN_NAME="
 set "WIN_CORP="
 set "WIN_PASS=12345678"
+set "_PASS_SET="
 set "WIN_TIMEZONE=China Standard Time"
 set "WIN_LABEL=WIN"
 set "WIN_TEMP=C:\TEMP"
 set "WIN_KEY=auto"
 set "WIN_KMS_HOST=kms.03k.org"
 set "UWF_OVERLAY_MB="
+set "WIN_DRIVERS="
 call :load_env "%SD%\setup.env"
+if exist "%TEMP%\oponwin_elev.env" (call :load_env "%TEMP%\oponwin_elev.env" & del /f /q "%TEMP%\oponwin_elev.env" >nul 2>&1)
 for %%v in (%_ALL_ENV_VARS%) do if defined _ENV_%%v set "%%v=!_ENV_%%v!"
-for %%v in (WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB) do if defined %%v set "%%v=!%%v: =!"
+if defined _ENV_WIN_PASS set "_PASS_SET=1"
+for %%v in (WIN_HOST WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB) do if defined %%v set "%%v=!%%v: =!"
 
 set "BUILD="
 for /f "tokens=3" %%b in ('reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild 2^>nul') do set "BUILD=%%b"
@@ -61,10 +71,12 @@ set "DEF_UWF=N"
 set "UI_CULTURE="
 set "IS_VM=0"
 set "UWF_STATE=none"
-for /f "tokens=1-3 delims=|" %%a in ('powershell -NoProfile -Command "$c=Get-CimInstance Win32_ComputerSystem -EA SilentlyContinue; $v=if(($c.Manufacturer+' '+$c.Model) -match 'VMware|QEMU|Thufur|Virtual|KVM|Bochs|Parallels|Xen|Hyper-V'){1}else{0}; $u='none'; if($env:UWF_INSTALLED -eq '1'){$f=Get-CimInstance -Namespace root\standardcimv2\embedded -ClassName UWF_Filter -EA SilentlyContinue; $u=if(-not $f){'unknown'}elseif($f.CurrentEnabled -and -not $f.NextEnabled){'disabling'}elseif($f.CurrentEnabled){'on'}elseif($f.NextEnabled){'pending'}else{'off'}}; $ui=(Get-WinUILanguageOverride).Name; if(-not $ui){$ui=@((Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -EA 0).PreferredUILanguages)[0]}; if(-not $ui){$ui=(Get-Culture).Name}; $ui+'|'+$v+'|'+$u" 2^>nul') do (
+set "MISSING_DRV=1"
+for /f "tokens=1-4 delims=|" %%a in ('powershell -NoProfile -Command "$c=Get-CimInstance Win32_ComputerSystem -EA SilentlyContinue; $v=if(($c.Manufacturer+' '+$c.Model) -match 'VMware|QEMU|Thufur|Virtual|KVM|Bochs|Parallels|Xen|Hyper-V'){1}else{0}; $u='none'; if($env:UWF_INSTALLED -eq '1'){$f=Get-CimInstance -Namespace root\standardcimv2\embedded -ClassName UWF_Filter -EA SilentlyContinue; $u=if(-not $f){'unknown'}elseif($f.CurrentEnabled -and -not $f.NextEnabled){'disabling'}elseif($f.CurrentEnabled){'on'}elseif($f.NextEnabled){'pending'}else{'off'}}; $md=if(@(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode=28 OR ConfigManagerErrorCode=1 OR ConfigManagerErrorCode=18' -EA SilentlyContinue).Count -gt 0){1}else{0}; $ui=(Get-WinUILanguageOverride).Name; if(-not $ui){$ui=@((Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -EA 0).PreferredUILanguages)[0]}; if(-not $ui){$ui=(Get-Culture).Name}; $ui+'|'+$v+'|'+$u+'|'+$md" 2^>nul') do (
   set "UI_CULTURE=%%a"
   set "IS_VM=%%b"
   set "UWF_STATE=%%c"
+  set "MISSING_DRV=%%d"
 )
 if exist "%SD%\vmware-tools" set "IS_VM=1"
 if exist "%SD%\thufur-tools" set "IS_VM=1"
@@ -133,12 +145,26 @@ exit /b 0
 :uwf_banner_done
 
 call :ask OPT_AUTOLOGON Y "1) 自动登录 + 静默 UAC + 禁用锁屏" "开机直达桌面，免 UAC 提权弹窗" "公用电脑本地提权门槛降低" "1) AutoLogon + Silent UAC + Disable LockScreen" "Zero login or UAC elevation prompts" "Lower local privilege barrier on shared machines"
+if /i not "%OPT_AUTOLOGON%"=="Y" goto ask_pass_done
+if defined _PASS_SET goto ask_pass_done
+if "%SKIP_ASK%"=="1" goto ask_pass_done
+set "PASS_IN="
+if "%IS_ZH%"=="1" goto ask_pass_zh
+set /p "PASS_IN=   AutoLogon password [Enter = default %WIN_PASS%, - = blank]: "
+goto ask_pass_apply
+:ask_pass_zh
+set /p "PASS_IN=   自动登录密码 [回车 = 默认 %WIN_PASS%，输入 - 表示空密码]: "
+:ask_pass_apply
+if defined PASS_IN (
+  if "!PASS_IN!"=="-" (set "WIN_PASS=") else (set "WIN_PASS=!PASS_IN!")
+)
+:ask_pass_done
 call :ask OPT_PWR Y "2) 高性能电源计划 + 禁用休眠" "释放与内存等大的 hiberfil.sys 并防止自动休眠断连" "笔记本功耗偏高且无法休眠" "2) High Performance Power + Disable Hibernate" "Saves RAM-sized hiberfil.sys and prevents sleep interrupts" "Higher power usage on laptops, no hibernate state"
 call :ask OPT_NOPAGE Y "3) 禁用虚拟内存页面文件 (pagefile.sys)" "节省磁盘空间并减少 SSD 写入" "8GB 以下小内存高负载时可能内存不足" "3) Disable Pagefile (pagefile.sys)" "Saves disk space and SSD writes" "Low-RAM (under 8GB) systems may OOM under heavy load"
 call :ask OPT_DESKTOP Y "4a) 纯蓝桌面 + 5 个经典桌面图标与自动排列布局" "清爽纯蓝背景、显示此电脑等 5 图标并自动排列" "会替换壁纸、删除桌面 Edge 快捷方式并重置图标位置" "4a) Solid Blue Desktop + Classic Icons & Layout" "Clean solid blue wallpaper, 5 classic desktop icons, auto-arranged layout" "Replaces wallpaper, removes Edge shortcut, resets desktop icon positions"
 call :ask OPT_TASKPIN Y "4b) 任务栏固定图标（资源管理器、记事本、CMD、Edge）" "任务栏开箱即用常用工具快捷方式" "会覆盖现有任务栏固定图标" "4b) Taskbar Pinned Icons (Explorer, Notepad, CMD, Edge)" "Ready-to-use classic shortcuts pinned to the taskbar" "Overwrites existing taskbar pinned items"
 call :ask OPT_TASKUI Y "4c) 任务栏布局 + 视觉性能精简" "任务栏左对齐、托盘图标全显、关闭动画/透明/Copilot" "会关闭视觉特效、Aero 预览、搜索建议与 Copilot" "4c) Taskbar Layout + Visual Performance Tweaks" "Left-aligned taskbar, full tray icons, no animations/transparency/Copilot" "Disables visual effects, Aero Peek, search suggestions and Copilot"
-call :ask OPT_EXPLORER Y "4d) 资源管理器视图偏好 (setup.reg)" "展开左侧导航窗格、显示状态栏并统一默认文件夹视图" "会重置自定义文件夹视图并隐藏已知文件扩展名" "4d) File Explorer View Preferences (setup.reg)" "Expands nav pane, shows status bar and consistent folder view" "Resets custom Explorer folder views and hides known file extensions"
+call :ask OPT_EXPLORER Y "4d) 资源管理器视图偏好 (setup.reg) + Win11 传统右键菜单" "展开左侧导航窗格、显示状态栏、统一文件夹视图并恢复 Win11 传统右键菜单" "会重置自定义文件夹视图并隐藏已知文件扩展名" "4d) File Explorer View Preferences (setup.reg) + Win11 Classic Context Menu" "Expands nav pane, shows status bar, consistent folder view and classic Win11 context menu" "Resets custom Explorer folder views and hides known file extensions"
 call :ask OPT_PINYIN Y "4e) 微软拼音基础偏好 (setup.reg)" "开启云候选、动态调频与自学习，关闭贴纸推荐" "微软拼音会发起云候选词查询" "4e) Microsoft Pinyin IME Preferences (setup.reg)" "Enables cloud candidates, dynamic ranking, self-learning; disables stickers" "Enables cloud candidate queries in Microsoft Pinyin"
 call :ask OPT_SHUANGPIN N "5) 启用微软拼音双拼方案" "习惯双拼的用户中文输入更高效" "关闭前会取代常规全拼输入" "5) Microsoft Pinyin Double Pinyin (Shuangpin)" "Faster Chinese typing if you use Shuangpin layout" "Breaks normal Full Pinyin (Quanpin) input until disabled"
 set "DEF_RDP=Y"
@@ -148,6 +174,39 @@ if not defined OPT_GUEST set "OPT_GUEST=Y"
 set "OPT_GUEST=%OPT_GUEST: =%"
 if "%OPT_GUEST%"=="1" set "OPT_GUEST=Y"
 if "%OPT_GUEST%"=="0" set "OPT_GUEST=N"
+set "DEF_DRIVERS=Y"
+if "%MISSING_DRV%"=="0" set "DEF_DRIVERS=N"
+if "%UWF_STATE%"=="off" set "DEF_DRIVERS=N"
+if not defined WIN_DRIVERS if exist "D:\Drivers\" set "WIN_DRIVERS=D:\Drivers"
+if defined WIN_DRIVERS goto drv_ask_found
+if "%IS_VM%"=="1" goto drv_skip
+if "%DEF_DRIVERS%"=="N" goto drv_skip
+if defined OPT_DRIVERS goto drv_ask_done
+if "%SKIP_ASK%"=="1" goto drv_skip
+echo.
+set "DRV_IN="
+if "%IS_ZH%"=="1" goto drv_prompt_zh
+echo 6b) Install local drivers (D:\Drivers not found)
+set /p "DRV_IN=   Enter driver folder path (Enter to skip): "
+goto drv_prompt_done
+:drv_prompt_zh
+echo 6b) 离线安装本地驱动（未找到 D:\Drivers）
+set /p "DRV_IN=   输入本地驱动文件夹路径（直接回车跳过）: "
+:drv_prompt_done
+if defined DRV_IN set "DRV_IN=!DRV_IN:"=!"
+if defined DRV_IN if "!DRV_IN:~-1!"=="\" set "DRV_IN=!DRV_IN:~0,-1!"
+if not defined DRV_IN goto drv_skip
+set "WIN_DRIVERS=!DRV_IN!"
+set "OPT_DRIVERS=Y"
+goto drv_ask_done
+:drv_ask_found
+if "%WIN_DRIVERS:~-1%"=="\" set "WIN_DRIVERS=%WIN_DRIVERS:~0,-1%"
+call :ask OPT_DRIVERS %DEF_DRIVERS% "6b) 离线安装本地驱动 (%WIN_DRIVERS%)" "批量安装目录下所有 .inf 纯驱动，网卡就绪后便于自动装 OpenSSH 与激活" "会扫描并安装该目录下匹配本机硬件的全部驱动" "6b) Install local drivers (%WIN_DRIVERS%)" "Bulk-installs matching .inf drivers so networking works before OpenSSH & activation" "Installs all matching drivers found under this folder"
+goto drv_ask_done
+:drv_skip
+if not defined OPT_DRIVERS set "OPT_DRIVERS=N"
+:drv_ask_done
+call :ask OPT_SMB Y "6c) 启用局域网 SMB 管理共享 (C$/D$)" "允许本地管理员从局域网挂载 C$/D$ 并放行文件共享" "会在局域网开放管理共享与 TCP 445 端口" "6c) Enable LAN SMB Admin Shares (C$/D$)" "Allows local admin accounts to mount C$/D$ over LAN and enables File Sharing" "Exposes admin shares and TCP 445 on LAN"
 call :ask OPT_SSH Y "7) 启用 OpenSSH 服务 (+ authorized_keys)" "支持终端免密登录与 SCP 文件传输" "会开放 TCP 22 监听端口" "7) Enable OpenSSH Server (+ authorized_keys)" "Passwordless terminal and SCP access" "Opens TCP 22 listener"
 call :ask OPT_TELNET Y "8) 启用 Telnet 客户端" "方便快速测试端口与调试老旧网络设备" "安装传统明文客户端组件" "8) Enable Telnet Client" "Handy for quick port and legacy device debugging" "Installs legacy unencrypted client feature"
 call :ask OPT_NOFW Y "9) 关闭 Windows 防火墙（全部配置文件）" "局域网与虚拟机开发测试零拦截" "直接暴露在公网或不可信网络时缺少主机防火墙" "9) Disable Windows Firewall (All Profiles)" "Zero inbound blocking for LAN/VM dev and testing" "No host firewall if directly exposed to untrusted/public networks"
@@ -168,12 +227,20 @@ if /i "%OPT_ZH%"=="Y" (call :ask OPT_ZH_FEAT N "16b) 附加安装中文手写、
 
 echo.
 echo Plan: AutoLogon=%OPT_AUTOLOGON% Pwr=%OPT_PWR% NoPage=%OPT_NOPAGE% Desktop=%OPT_DESKTOP% TaskPin=%OPT_TASKPIN% TaskUI=%OPT_TASKUI% Explorer=%OPT_EXPLORER% Pinyin=%OPT_PINYIN% Shuangpin=%OPT_SHUANGPIN%
-echo       RDP=%OPT_RDP% SSH=%OPT_SSH% Telnet=%OPT_TELNET% NoFW=%OPT_NOFW% NoDef=%OPT_NODEF% NoWU=%OPT_NOWU% Space=%OPT_SPACE% Compact=%OPT_COMPACT% Clean=%OPT_CLEAN%
+echo       RDP=%OPT_RDP% SMB=%OPT_SMB% Drivers=%OPT_DRIVERS% SSH=%OPT_SSH% Telnet=%OPT_TELNET% NoFW=%OPT_NOFW% NoDef=%OPT_NODEF% NoWU=%OPT_NOWU% Space=%OPT_SPACE% Compact=%OPT_COMPACT% Clean=%OPT_CLEAN%
 echo       Telemetry=%OPT_TELEMETRY% UWF=%OPT_UWF% Search=%OPT_SEARCH% NoOneDrive=%OPT_ONEDRIVE% NoAppX=%OPT_APPX% zh-CN=%OPT_ZH% zh-Feat=%OPT_ZH_FEAT%
 
 echo.
 echo [1/12] Base system
-if defined WIN_NAME reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v RegisteredOwner /t REG_SZ /d "%WIN_NAME%" /f >nul
+if defined WIN_HOST if /i not "%WIN_HOST%"=="%COMPUTERNAME%" (
+  echo   Renaming computer to "%WIN_HOST%"...
+  powershell -NoProfile -Command "Rename-Computer -NewName $env:WIN_HOST -Force" >nul 2>&1
+)
+net user "%WIN_USER%" >nul 2>&1 || (if defined USERNAME net user "%USERNAME%" >nul 2>&1 && set "WIN_USER=%USERNAME%")
+if defined WIN_NAME (
+  reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v RegisteredOwner /t REG_SZ /d "%WIN_NAME%" /f >nul
+  net user "%WIN_USER%" /fullname:"%WIN_NAME%" >nul 2>&1
+)
 if defined WIN_CORP reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v RegisteredOrganization /t REG_SZ /d "%WIN_CORP%" /f >nul
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f >nul
 reg add "HKLM\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell" /v ExecutionPolicy /t REG_SZ /d "RemoteSigned" /f >nul
@@ -189,11 +256,13 @@ if defined WIN_TEMP (
 echo [2/12] AutoLogon + silent UAC + NoLockScreen (%OPT_AUTOLOGON%)
 if /i not "%OPT_AUTOLOGON%"=="Y" goto step3
 set "WL=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+set "AUTOLOGON_DOM=%COMPUTERNAME%"
+if defined WIN_HOST set "AUTOLOGON_DOM=%WIN_HOST%"
 net user "%WIN_USER%" >nul 2>&1 && (
   reg add "%WL%" /v AutoAdminLogon /t REG_SZ /d "1" /f >nul
   reg add "%WL%" /v DefaultUserName /t REG_SZ /d "%WIN_USER%" /f >nul
   reg add "%WL%" /v DefaultPassword /t REG_SZ /d "%WIN_PASS%" /f >nul
-  reg add "%WL%" /v DefaultDomainName /t REG_SZ /d "%COMPUTERNAME%" /f >nul
+  reg add "%WL%" /v DefaultDomainName /t REG_SZ /d "%AUTOLOGON_DOM%" /f >nul
   reg delete "%WL%" /v AutoLogonCount /f >nul 2>&1
   reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device" /v DevicePasswordLessBuildVersion /t REG_DWORD /d 0 /f >nul 2>&1
 ) || echo   [WARN] Local user "%WIN_USER%" not found; skipping AutoLogon.
@@ -230,7 +299,7 @@ reg add "HKCU\Control Panel\Desktop" /v WallpaperStyle /t REG_SZ /d "10" /f >nul
 reg add "HKCU\Control Panel\Desktop" /v TileWallpaper /t REG_SZ /d "0" /f >nul
 reg add "HKCU\Control Panel\Colors" /v Background /t REG_SZ /d "0 99 177" /f >nul
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers" /v BackgroundType /t REG_DWORD /d 1 /f >nul
-powershell -NoProfile -Command "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; [ComImport,Guid(\"B92B56A9-8B55-4E14-9A89-0199BBB6F93B\"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IDW { void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m,[MarshalAs(UnmanagedType.LPWStr)] string w); [return:MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m); [return:MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint i); uint GetMonitorDevicePathCount(); void GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m, out long r); void SetBackgroundColor(uint c); uint GetBackgroundColor(); } public class DW { public static void SetSolid(uint c){ var d=(IDW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(\"C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD\"))); d.SetBackgroundColor(c); d.SetWallpaper(null,\"\"); } }'; [DW]::SetSolid(0x00B16300)" >nul 2>&1
+powershell -NoProfile -Command "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; [ComImport,Guid(\"B92B56A9-8B55-4E14-9A89-0199BBB6F93B\"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IDW { void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m,[MarshalAs(UnmanagedType.LPWStr)] string w); [return:MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string m); [return:MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint i); uint GetMonitorDevicePathCount(); void GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m, out long r); void SetBackgroundColor(uint c); uint GetBackgroundColor(); } public class DW { public static void SetSolid(uint c){ var d=(IDW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(\"C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD\"))); d.SetWallpaper(null,\"\"); d.SetBackgroundColor(c); } }'; [DW]::SetSolid(0x00B16300)" >nul 2>&1
 
 :step5
 echo [5/12] Desktop icons (%OPT_DESKTOP%)
@@ -255,9 +324,8 @@ if /i "%ANY_REG%"=="Y" if exist "%SD%\setup.reg" (
     del /f /q "%TEMP%\oponwin_sel.reg" >nul 2>&1
   )
 )
-if /i "%OPT_TASKPIN%"=="Y" (
-  powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $d=Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'; New-Item -ItemType Directory -Path $d -Force|Out-Null; Remove-Item (Join-Path $d 'Run.lnk') -Force -EA SilentlyContinue; $items=@(@('Command Prompt.lnk','$env:SystemRoot\System32\cmd.exe','',''),@('File Explorer.lnk','$env:SystemRoot\explorer.exe','',''),@('Notepad.lnk','$env:SystemRoot\System32\notepad.exe','','')); foreach($i in $items){$s=$ws.CreateShortcut((Join-Path $d $i[0])); $s.TargetPath=$ExecutionContext.InvokeCommand.ExpandString($i[1]); if($i[2]){$s.Arguments=$i[2]}; if($i[3]){$s.IconLocation=$ExecutionContext.InvokeCommand.ExpandString($i[3])}; if($i[0] -eq 'File Explorer.lnk'){$s.WindowStyle=3}; $s.Save()}; $edge=@(\"${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe\",\"$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe\")|Where-Object{Test-Path $_}|Select-Object -First 1; if($edge){$s=$ws.CreateShortcut((Join-Path $d 'Microsoft Edge.lnk')); $s.TargetPath=$edge; $s.Save()}" >nul 2>&1
-)
+if /i "%OPT_EXPLORER%"=="Y" if "%IS_WIN11%"=="1" reg add "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" /ve /t REG_SZ /d "" /f >nul
+if /i "%OPT_TASKPIN%"=="Y" powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $d=Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'; New-Item -ItemType Directory -Path $d -Force|Out-Null; Remove-Item (Join-Path $d 'Run.lnk') -Force -EA SilentlyContinue; $items=@(@('Command Prompt.lnk','$env:SystemRoot\System32\cmd.exe','',''),@('File Explorer.lnk','$env:SystemRoot\explorer.exe','',''),@('Notepad.lnk','$env:SystemRoot\System32\notepad.exe','','')); foreach($i in $items){$s=$ws.CreateShortcut((Join-Path $d $i[0])); $s.TargetPath=$ExecutionContext.InvokeCommand.ExpandString($i[1]); if($i[2]){$s.Arguments=$i[2]}; if($i[3]){$s.IconLocation=$ExecutionContext.InvokeCommand.ExpandString($i[3])}; if($i[0] -eq 'File Explorer.lnk'){$s.WindowStyle=3}; $s.Save()}; $edge=@((Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),(Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'))|Where-Object{Test-Path $_}|Select-Object -First 1; if($edge){$s=$ws.CreateShortcut((Join-Path $d 'Microsoft Edge.lnk')); $s.TargetPath=$edge; $s.Save()}" >nul 2>&1
 if /i "%OPT_TASKUI%"=="Y" (
   reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Search" /v SearchboxTaskbarMode /t REG_DWORD /d 1 /f >nul
   reg add "HKCU\Software\Policies\Microsoft\Windows\Explorer" /v DisableSearchBoxSuggestions /t REG_DWORD /d 1 /f >nul
@@ -266,7 +334,7 @@ if /i "%OPT_TASKUI%"=="Y" (
   powershell -NoProfile -Command "$ni='HKCU:\Control Panel\NotifyIconSettings'; if(Test-Path $ni){Get-ChildItem $ni|ForEach-Object{New-ItemProperty -Path $_.PSPath -Name IsPromoted -PropertyType DWord -Value 1 -Force|Out-Null}}" >nul 2>&1
   for %%v in (TaskbarAnimations ListviewAlphaSelect ListviewShadow) do reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v %%v /t REG_DWORD /d 0 /f >nul
   if "%IS_WIN11%"=="1" (
-    for %%v in (TaskbarAl TaskbarDa) do reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v %%v /t REG_DWORD /d 0 /f >nul
+    for %%v in (TaskbarAl TaskbarDa) do reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v %%v /t REG_DWORD /d 0 /f >nul 2>&1
     reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot" /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f >nul
   )
   reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" /v EnableTransparency /t REG_DWORD /d 0 /f >nul
@@ -283,9 +351,9 @@ if /i "%NEED_SHELL_RESTART%"=="Y" (
 
 if /i "%OPT_SHUANGPIN%"=="Y" reg add "HKCU\Software\Microsoft\InputMethod\Settings\CHS" /v "Enable Double Pinyin" /t REG_DWORD /d 1 /f >nul
 
-echo [7/12] Guest Tools (%OPT_GUEST%) + RDP (%OPT_RDP%) + Firewall off (%OPT_NOFW%)
+echo [7/12] Guest Tools (%OPT_GUEST%) + Drivers (%OPT_DRIVERS%) + RDP (%OPT_RDP%) + SMB (%OPT_SMB%) + Firewall off (%OPT_NOFW%)
 set "DEFER_THT=0"
-if /i not "%OPT_GUEST%"=="Y" goto net_ok
+if /i not "%OPT_GUEST%"=="Y" goto local_drivers
 set "VMT="
 for %%e in (setup64.exe setup.exe) do if not defined VMT if exist "%SD%\vmware-tools\%%e" set "VMT=%SD%\vmware-tools\%%e"
 if not defined VMT goto thufur_tools
@@ -303,7 +371,7 @@ set "DEFER_THT=0"
 if exist "%SD%\thufur-tools\setup.exe" set "THT=%SD%\thufur-tools\setup.exe"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" if exist "%SD%\thufur-tools\windows\arm64\thufur-agent.exe" set "THT_AGENT=%SD%\thufur-tools\windows\arm64\thufur-agent.exe"
 if /i "%PROCESSOR_ARCHITECTURE%"=="AMD64" if exist "%SD%\thufur-tools\windows\x64\thufur-agent.exe" set "THT_AGENT=%SD%\thufur-tools\windows\x64\thufur-agent.exe"
-if not defined THT if not defined THT_AGENT goto net_ok
+if not defined THT if not defined THT_AGENT goto local_drivers
 set "THT_OK=0"
 sc query ThufurAgent >nul 2>&1 && (
   pnputil /enum-drivers 2>nul | findstr /i "thufur.inf" >nul && set "THT_OK=1"
@@ -311,12 +379,12 @@ sc query ThufurAgent >nul 2>&1 && (
     pnputil /enum-drivers 2>nul | findstr /i "thufur-net.inf" >nul || set "THT_OK=0"
   )
 )
-if "%THT_OK%"=="1" goto net_ok
+if "%THT_OK%"=="1" goto local_drivers
 reg query "HKLM\SYSTEM\CurrentControlSet\Control" /v SystemStartOptions 2>nul | findstr /i "TESTSIGNING" >nul
 if errorlevel 1 (
   echo   Test Mode not active in running kernel; deferring Thufur Tools to end of setup...
   set "DEFER_THT=1"
-  goto net_ok
+  goto local_drivers
 )
 echo   Installing Thufur Tools silently...
 if defined THT_AGENT (
@@ -326,10 +394,23 @@ if defined THT_AGENT (
 )
 echo   Waiting for network ready...
 for /l %%i in (1,1,20) do (
-  sc query ThufurAgent >nul 2>&1 && (ipconfig 2>nul | findstr /i "IPv4" | findstr /v "169.254." >nul) && (curl.exe -sf --connect-timeout 2 --max-time 3 http://www.msftconnecttest.com/connecttest.txt >nul 2>&1) && goto net_ok
+  sc query ThufurAgent >nul 2>&1 && (ipconfig 2>nul | findstr /i "IPv4" | findstr /v "169.254." >nul) && (curl.exe -sf --connect-timeout 2 --max-time 3 http://www.msftconnecttest.com/connecttest.txt >nul 2>&1) && goto local_drivers
   timeout /t 2 /nobreak >nul
 )
 sc query ThufurAgent >nul 2>&1 || echo   [WARN] Thufur Tools install did not complete; run "%THT%" manually to inspect.
+:local_drivers
+if /i not "%OPT_DRIVERS%"=="Y" goto net_ok
+if not defined WIN_DRIVERS goto net_ok
+if not exist "%WIN_DRIVERS%" (
+  echo   [WARN] Driver folder not found: "%WIN_DRIVERS%"
+  goto net_ok
+)
+echo   Installing local drivers from "%WIN_DRIVERS%"...
+pnputil /add-driver "%WIN_DRIVERS%\*.inf" /subdirs /install
+for /l %%i in (1,1,10) do (
+  (ipconfig 2>nul | findstr /i "IPv4" | findstr /v "169.254." >nul) && goto net_ok
+  timeout /t 2 /nobreak >nul
+)
 :net_ok
 if /i "%OPT_RDP%"=="Y" (
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f >nul
@@ -340,6 +421,13 @@ if /i "%OPT_RDP%"=="Y" (
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 1 /f >nul
   sc stop TermService >nul 2>&1
   sc config TermService start= demand >nul 2>&1
+)
+if /i "%OPT_SMB%"=="Y" (
+  reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v LocalAccountTokenFilterPolicy /t REG_DWORD /d 1 /f >nul
+  reg add "HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters" /v AutoShareWks /t REG_DWORD /d 1 /f >nul
+  sc config LanmanServer start= auto >nul 2>&1
+  net start LanmanServer >nul 2>&1
+  netsh advfirewall firewall set rule group="@FirewallAPI.dll,-28502" new enable=Yes >nul 2>&1
 )
 if /i "%OPT_NOFW%"=="Y" netsh advfirewall set allprofiles state off >nul 2>&1
 
@@ -369,7 +457,7 @@ if /i not "%OPT_ZH%"=="Y" goto step9_key
 :zh_try
 powershell -NoProfile -Command "if(-not(Get-InstalledLanguage -Language zh-CN -ErrorAction SilentlyContinue)){sc.exe config wuauserv start= demand | Out-Null; sc.exe config UsoSvc start= demand | Out-Null; if($env:OPT_ZH_FEAT -eq 'Y'){Write-Host '  Installing zh-CN language pack + full features...'; Install-Language zh-CN}else{Write-Host '  Installing zh-CN language pack (UI + BasicTyping)...'; Install-Language zh-CN -ExcludeFeatures; Add-WindowsCapability -Online -Name Language.Basic~~~zh-CN~0.0.1.0 -ErrorAction SilentlyContinue | Out-Null}}; if(Get-InstalledLanguage -Language zh-CN -ErrorAction SilentlyContinue){Set-WinUserLanguageList -LanguageList zh-CN,en-US -Force; Set-WinUILanguageOverride -Language zh-CN; Set-Culture zh-CN; Set-WinHomeLocation -GeoId 45; Set-WinSystemLocale zh-CN; Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true; exit 0}; exit 1"
 if not errorlevel 1 goto step9_key
-if "%IS_ZH%"=="1" (echo   [WARN] 简体中文语言包安装失败（网络问题或存在待重启组件更新）。) else (echo   [WARN] zh-CN language pack install failed (network issue or pending CBS reboot).)
+if "%IS_ZH%"=="1" (echo   [WARN] 简体中文语言包安装失败（网络问题或存在待重启组件更新）。) else (echo   [WARN] zh-CN language pack install failed ^(network issue or pending CBS reboot^).)
 if /i "%AUTO%"=="/y" goto zh_fail_note
 set "ZH_RETRY="
 if "%IS_ZH%"=="1" (set /p "ZH_RETRY=  是否立即重试安装简体中文语言包？[Y/n]: ") else (set /p "ZH_RETRY=  Retry zh-CN install now? [Y/n]: ")
@@ -500,8 +588,8 @@ if defined OV_IN (
 )
 set /a "OV_WARN=OV_SIZE*80/100, OV_CRIT=OV_SIZE*90/100"
 uwfmgr overlay set-size %OV_SIZE%
-uwfmgr overlay set-warningthreshold %OV_WARN%
 uwfmgr overlay set-criticalthreshold %OV_CRIT%
+uwfmgr overlay set-warningthreshold %OV_WARN%
 uwfmgr volume protect C:
 uwfmgr filter enable
 if "%UWF_STATE%"=="on" (
@@ -571,7 +659,8 @@ for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%~1") do (
   set "k=%%a" & set "v=%%~b"
   set "k=!k: =!"
   for %%n in (WIN_USER) do if /i "!k!"=="%%n" if defined v set "%%n=!v!"
-  for %%n in (WIN_PASS WIN_NAME WIN_CORP WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB) do if /i "!k!"=="%%n" set "%%n=!v!"
+  for %%n in (WIN_HOST WIN_PASS WIN_NAME WIN_CORP WIN_TIMEZONE WIN_LABEL WIN_TEMP WIN_KEY WIN_KMS_HOST UWF_OVERLAY_MB WIN_DRIVERS) do if /i "!k!"=="%%n" set "%%n=!v!"
+  if /i "!k!"=="WIN_PASS" set "_PASS_SET=1"
   if /i "!k:~0,4!"=="OPT_" if defined v (
     set "v=!v: =!"
     if "!v!"=="1" set "v=Y"
@@ -591,19 +680,19 @@ if defined %~1 (
 set "%~1=%~2"
 if "%SKIP_ASK%"=="1" exit /b 0
 echo.
-if "%IS_ZH%"=="1" (
-  echo %~3
-  echo    + 优点: %~4
-  echo    - 风险: %~5
-  set "ANS="
-  if /i "%~2"=="Y" (set /p "ANS=   是否应用? [Y/n/a]: ") else (set /p "ANS=   是否应用? [y/N/a]: ")
-) else (
-  echo %~6
-  echo    + Pro: %~7
-  echo    - Con: %~8
-  set "ANS="
-  if /i "%~2"=="Y" (set /p "ANS=   Apply? [Y/n/a]: ") else (set /p "ANS=   Apply? [y/N/a]: ")
-)
+if "%IS_ZH%"=="1" goto ask_zh
+echo %~6
+echo    + Pro: %~7
+echo    - Con: %~8
+set "ANS="
+if /i "%~2"=="Y" (set /p "ANS=   Apply? [Y/n/a]: ") else (set /p "ANS=   Apply? [y/N/a]: ")
+goto ask_read
+:ask_zh
+echo %~3
+echo    + 优点: %~4
+echo    - 风险: %~5
+set "ANS="
+if /i "%~2"=="Y" (set /p "ANS=   是否应用? [Y/n/a]: ") else (set /p "ANS=   是否应用? [y/N/a]: ")
 :ask_read
 if defined ANS (
   set "ANS=!ANS: =!"

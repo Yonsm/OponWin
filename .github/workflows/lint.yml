@@ -47,6 +47,10 @@ jobs:
           missing_in_build = sorted(p for p in xml_placeholders if p not in build_text)
           assert not missing_in_build, f'placeholders missing in build.sh: {missing_in_build}'
 
+          install_text = open('install.cmd', 'r', encoding='utf-8').read()
+          for bad in ('findstr', 'powershell', 'wmic'):
+              assert not re.search(rf'(?i)\b{bad}\b', install_text), f'install.cmd: forbidden WinPE command {bad}'
+
           ET.fromstring(re.sub(r'__[A-Z0-9_]+__', '', xml_raw))
           print(f'All checks passed ({len(key_files)} key files, {len(xml_placeholders)} placeholders)')
           PY

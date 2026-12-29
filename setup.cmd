@@ -161,7 +161,7 @@ if defined PASS_IN (
 :ask_pass_done
 call :ask OPT_PWR Y "2) 高性能电源计划 + 禁用休眠" "释放与内存等大的 hiberfil.sys 并防止自动休眠断连" "笔记本功耗偏高且无法休眠" "2) High Performance Power + Disable Hibernate" "Saves RAM-sized hiberfil.sys and prevents sleep interrupts" "Higher power usage on laptops, no hibernate state"
 call :ask OPT_NOPAGE Y "3) 禁用虚拟内存页面文件 (pagefile.sys)" "节省磁盘空间并减少 SSD 写入" "8GB 以下小内存高负载时可能内存不足" "3) Disable Pagefile (pagefile.sys)" "Saves disk space and SSD writes" "Low-RAM (under 8GB) systems may OOM under heavy load"
-call :ask OPT_DESKTOP Y "4a) 纯蓝桌面 + 5 个经典桌面图标与自动排列布局" "清爽纯蓝背景、显示此电脑等 5 图标并自动排列" "会替换壁纸、删除桌面 Edge 快捷方式并重置图标位置" "4a) Solid Blue Desktop + Classic Icons & Layout" "Clean solid blue wallpaper, 5 classic desktop icons, auto-arranged layout" "Replaces wallpaper, removes Edge shortcut, resets desktop icon positions"
+call :ask OPT_DESKTOP Y "4a) 纯蓝桌面 + 4 个经典桌面图标与自动排列布局" "清爽纯蓝背景、显示此电脑等 4 图标（不含控制面板）并自动排列" "会替换壁纸、删除桌面 Edge 快捷方式并重置图标位置" "4a) Solid Blue Desktop + Classic Icons & Layout" "Clean solid blue wallpaper, 4 classic desktop icons (no Control Panel), auto-arranged layout" "Replaces wallpaper, removes Edge shortcut, resets desktop icon positions"
 call :ask OPT_TASKPIN Y "4b) 任务栏固定图标（资源管理器、记事本、CMD、Edge）" "任务栏开箱即用常用工具快捷方式" "会覆盖现有任务栏固定图标" "4b) Taskbar Pinned Icons (Explorer, Notepad, CMD, Edge)" "Ready-to-use classic shortcuts pinned to the taskbar" "Overwrites existing taskbar pinned items"
 call :ask OPT_TASKUI Y "4c) 任务栏布局 + 视觉性能精简" "任务栏左对齐、托盘图标全显、关闭动画/透明/Copilot" "会关闭视觉特效、Aero 预览、搜索建议与 Copilot" "4c) Taskbar Layout + Visual Performance Tweaks" "Left-aligned taskbar, full tray icons, no animations/transparency/Copilot" "Disables visual effects, Aero Peek, search suggestions and Copilot"
 call :ask OPT_EXPLORER Y "4d) 资源管理器视图偏好 (setup.reg) + Win11 传统右键菜单" "展开左侧导航窗格、显示状态栏、统一文件夹视图并恢复 Win11 传统右键菜单" "会重置自定义文件夹视图并隐藏已知文件扩展名" "4d) File Explorer View Preferences (setup.reg) + Win11 Classic Context Menu" "Expands nav pane, shows status bar, consistent folder view and classic Win11 context menu" "Resets custom Explorer folder views and hides known file extensions"
@@ -306,11 +306,11 @@ echo [5/12] Desktop icons (%OPT_DESKTOP%)
 if /i not "%OPT_DESKTOP%"=="Y" goto step6
 for %%g in (
   "{645FF040-5081-101B-9F08-00AA002F954E}"
-  "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"
   "{59031a47-3f72-44a7-89c5-5595fe6b30ee}"
   "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
   "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
 ) do reg add "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel" /v %%g /t REG_DWORD /d 0 /f >nul
+reg add "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel" /v "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}" /t REG_DWORD /d 1 /f >nul
 del /f /q "%PUBLIC%\Desktop\Microsoft Edge.lnk" "%USERPROFILE%\Desktop\Microsoft Edge.lnk" >nul 2>&1
 
 :step6

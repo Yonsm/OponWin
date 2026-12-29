@@ -510,8 +510,10 @@ reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v Disabled /t
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\StorageSense" /v AllowStorageSenseGlobal /t REG_DWORD /d 0 /f >nul
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v StartupBoostEnabled /t REG_DWORD /d 0 /f >nul
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v BackgroundModeEnabled /t REG_DWORD /d 0 /f >nul
-for %%v in (HideFirstRunExperience NewTabPageQuickLinksEnabled SyncDisabled) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 1 /f >nul
-for %%v in (NewTabPageContentEnabled NewTabPageHideDefaultTopSites ShowRecommendationsEnabled EdgeShoppingAssistantEnabled HubsSidebarEnabled SpotlightExperiencesAndRecommendationsEnabled DefaultBrowserSettingEnabled DiagnosticData PersonalizationReportingEnabled BrowserSignin UserFeedbackAllowed AutofillCreditCardEnabled PromotionalTabsEnabled) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 0 /f >nul
+for %%v in (HideFirstRunExperience NewTabPageHideDefaultTopSites SyncDisabled HomepageIsNewTabPage) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 1 /f >nul
+for %%v in (NewTabPageContentEnabled NewTabPageQuickLinksEnabled NewTabPageAppLauncherEnabled ShowRecommendationsEnabled ShowMicrosoftRewards EdgeShoppingAssistantEnabled EdgeCollectionsEnabled HubsSidebarEnabled SpotlightExperiencesAndRecommendationsEnabled DefaultBrowserSettingEnabled DiagnosticData PersonalizationReportingEnabled BrowserSignin UserFeedbackAllowed AutofillCreditCardEnabled PromotionalTabsEnabled ShowHomeButton) do reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v %%v /t REG_DWORD /d 0 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v NewTabPageAllowedBackgroundTypes /t REG_DWORD /d 3 /f >nul
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v RestoreOnStartup /t REG_DWORD /d 5 /f >nul
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization" /v DODownloadMode /t REG_DWORD /d 0 /f >nul
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR" /v AllowAutoGameMode /t REG_DWORD /d 0 /f >nul
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v DisableWindowsConsumerFeatures /t REG_DWORD /d 1 /f >nul
